@@ -6,7 +6,7 @@ services:
     command: --default-authentication-plugin=mysql_native_password
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-wimifarma_dev_root}
-      MYSQL_DATABASE: wimifarma_wp
+      MYSQL_DATABASE: wimifarma_app
       MYSQL_USER: wimifarma_user
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-wimifarma_dev_pass}
     volumes:
@@ -42,26 +42,17 @@ services:
       WIMIFARMA_DB_HOST: wimifarma-com-db
       WIMIFARMA_DB_USER: wimifarma_user
       WIMIFARMA_DB_PASSWORD: ${MYSQL_PASSWORD:-wimifarma_dev_pass}
-      WIMIFARMA_WP_DB_NAME: wimifarma_wp
       WIMIFARMA_APP_DB_NAME: wimifarma_app
+      PONTO_XP_PG_PASSWORD: ${XP_POSTGRES_PASSWORD:-wimifarma_xp_dev_pass}
       WIMIFARMA_INTERNAL_AUTH_PROVIDER: ${WIMIFARMA_INTERNAL_AUTH_PROVIDER:-core}
       WIMIFARMA_INTERNAL_AUTH_MYSQL_FALLBACK_ENABLED: ${WIMIFARMA_INTERNAL_AUTH_MYSQL_FALLBACK_ENABLED:-false}
       WIMIFARMA_HOME_SSO_SECRET: ${WIMIFARMA_HOME_SSO_SECRET:-}
       WIMIFARMA_HOME_SSO_TTL_SECONDS: ${WIMIFARMA_HOME_SSO_TTL_SECONDS:-28800}
-      WP_AUTH_KEY: ${WP_AUTH_KEY:-dev-auth-key-change-me}
-      WP_SECURE_AUTH_KEY: ${WP_SECURE_AUTH_KEY:-}
-      WP_LOGGED_IN_KEY: ${WP_LOGGED_IN_KEY:-}
-      WP_NONCE_KEY: ${WP_NONCE_KEY:-}
-      WP_AUTH_SALT: ${WP_AUTH_SALT:-}
-      WP_SECURE_AUTH_SALT: ${WP_SECURE_AUTH_SALT:-}
-      WP_LOGGED_IN_SALT: ${WP_LOGGED_IN_SALT:-}
-      WP_NONCE_SALT: ${WP_NONCE_SALT:-}
       CORE_POSTGRES_HOST: wimifarma-core-db
       CORE_POSTGRES_PORT: 5432
       CORE_POSTGRES_DB: wimifarma_core
       CORE_POSTGRES_USER: wimifarma_core
       CORE_POSTGRES_PASSWORD: ${CORE_POSTGRES_PASSWORD:-wimifarma_core_dev_pass}
-      WP_CACHE: ${WP_CACHE:-}
       MIAUW_OPENAI_API_KEY: ${MIAUW_OPENAI_API_KEY:-}
       MIAUW_OPENAI_MODEL: ${MIAUW_OPENAI_MODEL:-gpt-5.4-mini}
       MIAUW_GUARDIAN_TOKEN: ${MIAUW_GUARDIAN_TOKEN:-}

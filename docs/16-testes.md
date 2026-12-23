@@ -74,7 +74,7 @@ Hoje a validacao e feita com:
 Rotas de smoke test:
 
 - `/`
-- `/wp-login.php`
+- `/wp-login.php`, `/wp-admin/` e `/wp-json/wp/v2/posts` devem responder 410. Confira também a Home por GET e a resposta 403 do contador privado.
 - `/cashback/login.php`
 - `/cashback/health` deve responder JSON 200 quando o servico Cashback e seu Postgres estiverem ativos, com `mode=official`, `auth.provider=core`, `storage.provider=postgres`, `legacy.mysqlImport=false`, `legacy.mysqlMirror=false`, `legacy.mysqlLogs=false` e contagens Postgres.
 - `/cashback/autoteste.php` deve exigir sessao/senha sensivel, confirmar que o atendente possui `core_user_id` igual ao usuario logado e executar criacao de cliente/compra/credito/resgate, emissao de dois vouchers rapidos de cinco digitos, validade de seis meses, consumo conjunto no mesmo `redemption_id`, vinculacao do cliente e geracao de um unico sucessor em transacao com rollback, sem deixar dado persistido.
@@ -203,7 +203,6 @@ O runner nao chama OpenAI e nao executa escritas reais nos modulos.
 ## Riscos ao alterar
 
 - Sem testes automatizados, refatoracoes grandes sao arriscadas.
-- WordPress lento pode mascarar erro real.
 - APIs com sessao podem parecer quebradas quando retornam 401 esperado.
 
 ## Pendencias
@@ -246,3 +245,7 @@ O runner nao chama OpenAI e nao executa escritas reais nos modulos.
 - `bash scripts/test-database-backup.sh` simula dois Postgres e um MySQL, valida dumps, manifest e checksum, prova que falha de `pg_dump` nao publica pasta parcial e recusa destino dentro do projeto.
 - Antes de publicar: executar `scripts/check-secrets.ps1`, `git diff --check`, `npm audit --omit=dev` no XP e lint PHP dentro do container web.
 - No VPS: criar um backup completo real, conferir checksums/listagens, fazer teste de restauracao em bancos isolados e somente depois aposentar o timer exclusivo da Cotacao.
+
+## Regressão do Ponto e XP
+
+Em PostgreSQL descartável, com `PONTO_TEST_DSN`, `PONTO_TEST_USER` e `PONTO_TEST_PASSWORD`, rode `php scripts/test-ponto.php` e `php scripts/test-ponto-xp.php`. Os testes criam e removem seus próprios esquemas. Verifique inclusão e retirada pelo mestre, bloqueio do colaborador, prévia vencida, alteração de sequência, folga, 200 XP por batida, retry, estorno e ausência de retroativo. Execute também `npm test --prefix apps/xp` e `node --check site/ponto.js`.

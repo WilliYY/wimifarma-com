@@ -1,5 +1,10 @@
 # 27 - Limpeza de legado PHP/MySQL/WordPress
 
+**Atualização de 23/12/2026.** O WordPress, o tema e os plugins foram retirados do código servido. Home, Ponto e ativos visuais usam os próprios caminhos. O banco histórico e as cópias privadas ficam preservados fora do acesso web. O MySQL permanece para `wimifarma_app`. O inventário abaixo descreve a situação anterior e não deve ser usado como procedimento de implantação.
+
+## Inventário histórico
+
+
 ## O que foi analisado em 2026-05-29
 
 Esta limpeza separou arquivos antigos que nao participam mais das rotas oficiais, preservando tudo em quarentena versionada para rollback manual. Nada de banco, dump, upload, cache sensivel ou volume Docker foi apagado.

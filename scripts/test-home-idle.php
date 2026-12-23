@@ -32,7 +32,7 @@ function request_home(?array $form = null, string $path = '/home.php', ?string $
     return [(int) explode(' ', $headers[0] ?? '')[1], $body, $headers];
 }
 
-foreach (['ponto_bater', 'ponto_desfazer', 'ponto_observacao', 'ponto_ajustar', 'ponto_incluir', 'ponto_folga', 'login', 'switch_user'] as $action) {
+foreach (['ponto_bater', 'ponto_desfazer', 'ponto_observacao', 'ponto_ajustar', 'ponto_retirar', 'ponto_incluir', 'ponto_folga', 'login', 'switch_user'] as $action) {
     $cookie = '';
     [$status, $body, $headers] = request_home(['wf_home_action' => $action, 'wf_home_csrf' => 'expirado']);
     if ($status !== 303 || !in_array('Location: /', $headers, true)) {
@@ -84,4 +84,4 @@ if (getenv('WF_TEST_HOME_ISOLATED') === '1') {
     }
     echo "Home: migração, 10 horas de inatividade, SSO, conta trocada, Ponto e saída.\n";
 }
-echo "Home: 8 ações expiradas, aviso único e F5 sem reenvio.\n";
+echo "Home: 9 ações expiradas, aviso único e F5 sem reenvio.\n";

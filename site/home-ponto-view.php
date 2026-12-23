@@ -85,7 +85,6 @@ function wf_ponto_render_shortcut(?array $status, string $csrf, ?array $feedback
         </div>
         <?php wf_ponto_view_feedback($feedback); ?>
         <?php wf_ponto_view_clock($status, $csrf, 'home'); ?>
-        <?php if (isset($status['undo'])) wf_ponto_undo_form($status, $csrf, null); ?>
         <?php if (isset($status['at'])): ?>
             <span class="wf-ponto-source"><?php echo wf_home_e(wf_ponto_origin_label($status)); ?></span>
         <?php endif; ?>
@@ -216,46 +215,6 @@ function wf_ponto_admin_fields(string $action, int $targetId, string $csrf, stri
     <?php
 }
 
-function wf_ponto_undo_form(array $status, string $csrf, ?string $month): void
-{
-    $last = $status['at']->format('H:i:s');
-    $type = $status['is_open'] ? 'entrada' : 'saída';
-    $undo = $status['undo'];
-    ?>
-    <details class="ponto-undo" <?php if ($month !== null) echo 'hidden'; ?> data-undo-at="<?php echo $status['at']->format('Y-m-d\TH:i:s.uP'); ?>">
-        <?php if ($month === null): ?>
-            <summary aria-label="Corrigir batida acidental" title="Corrigir batida acidental">×</summary>
-        <?php else: ?>
-            <summary>Corrigir batida acidental</summary>
-        <?php endif; ?>
-        <form method="post" action="/" autocomplete="off">
-            <input type="hidden" name="wf_home_action" value="ponto_desfazer">
-            <input type="hidden" name="wf_home_csrf" value="<?php echo wf_home_e($csrf); ?>">
-            <input type="hidden" name="ponto_expected_id" value="<?php echo wf_home_e($status['id']); ?>">
-            <input type="hidden" name="ponto_return" value="<?php echo $month === null ? 'home' : 'ponto'; ?>">
-            <?php if ($month !== null): ?><input type="hidden" name="mes" value="<?php echo $month; ?>"><?php endif; ?>
-            <?php if ($undo['pair']): ?>
-                <label>
-                    <input type="radio" name="ponto_desfazer" value="ultima" checked>
-                    <span>Desfazer só a <?php echo $type; ?> das <strong><?php echo $last; ?></strong></span>
-                </label>
-                <label>
-                    <input type="radio" name="ponto_desfazer" value="duas">
-                    <span>Desfazer as duas <strong><?php echo $undo['previous_at']->format('H:i:s') . ' e ' . $last; ?></strong></span>
-                </label>
-            <?php else: ?>
-                <input type="hidden" name="ponto_desfazer" value="ultima">
-                <p>Desfazer a <?php echo $type; ?> das <strong><?php echo $last; ?></strong>?</p>
-            <?php endif; ?>
-            <div class="ponto-undo-actions">
-                <button type="button" class="ponto-text-button" data-undo-cancel>Cancelar</button>
-                <button type="submit" class="wf-ponto-button">Confirmar correção</button>
-            </div>
-        </form>
-    </details>
-    <?php
-}
-
 function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string $userLabel, ?array $status, bool $own): void
 {
     ?>
@@ -267,7 +226,6 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
         <div class="ponto-dialog-total"><span data-count></span><strong data-total></strong></div>
         <p class="ponto-note-text" data-note hidden></p>
         <div data-marks></div>
-        <?php if (isset($status['undo'])) wf_ponto_undo_form($status, $csrf, $month); ?>
         <?php if ($own): ?>
             <details class="ponto-notes">
                 <summary>Adicionar observação</summary>
@@ -287,18 +245,26 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
                 <div class="ponto-record-line">
                     <span data-type></span><strong data-time></strong><span data-period></span>
                     <?php if ($targetId !== null): ?>
-                        <button type="button" class="ponto-text-button" data-edit aria-expanded="false">Ajustar</button>
+                        <div class="ponto-record-actions">
+                            <button type="button" class="ponto-text-button" data-edit aria-expanded="false">Editar horário</button>
+                            <form method="post" action="/" class="ponto-remove">
+                                <?php wf_ponto_admin_fields('ponto_retirar', $targetId, $csrf, $month); ?>
+                                <input type="hidden" name="ponto_batida">
+                                <input type="hidden" name="ponto_expected_at">
+                                <button class="ponto-text-button ponto-danger">Ver retirada</button>
+                            </form>
+                        </div>
                     <?php endif; ?>
                 </div>
                 <small data-origin></small>
                 <small data-adjusted hidden>Corrigido pelo administrador</small>
                 <?php if ($targetId !== null): ?>
-                    <form method="post" action="/" class="ponto-edit" hidden>
+                    <form method="post" action="/" class="ponto-edit" data-edit-form hidden>
                         <?php wf_ponto_admin_fields('ponto_ajustar', $targetId, $csrf, $month); ?>
                         <input type="hidden" name="ponto_batida">
                         <input type="hidden" name="ponto_expected_at">
-                        <input aria-label="Novo horário" type="datetime-local" name="ponto_novo_horario" step="1" required>
-                        <button class="wf-ponto-button">Salvar</button>
+                        <label>Novo horário<input type="datetime-local" name="ponto_novo_horario" step="1" required></label>
+                        <button class="wf-ponto-button">Salvar horário</button>
                     </form>
                 <?php endif; ?>
             </div>
@@ -308,11 +274,12 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
                 <?php wf_ponto_admin_fields('ponto_incluir', $targetId, $csrf, $month); ?>
                 <input type="hidden" name="ponto_dia">
                 <h3>Incluir batida</h3>
+                <p class="ponto-admin-hint">Informe um horário ou o período completo.</p>
                 <div class="ponto-add-times">
                     <label>Entrada<input type="time" name="ponto_entrada"></label>
                     <label>Saída<input type="time" name="ponto_saida"></label>
                 </div>
-                <button class="wf-ponto-button">Salvar batida</button>
+                <button class="wf-ponto-button">Incluir batida</button>
             </form>
             <form method="post" action="/" class="ponto-off-form">
                 <?php wf_ponto_admin_fields('ponto_folga', $targetId, $csrf, $month); ?>
@@ -326,21 +293,23 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
 
 function wf_ponto_review_dialog(array $review, string $csrf, string $month, string $userLabel): void
 {
-    $isEntry = $review['entry'] !== '';
+    $isRemoval = isset($review['remove_id']);
+    $isEntry = $isRemoval ? (bool) $review['remove_open'] : $review['entry'] !== '';
     $day = new DateTimeImmutable($review['day']);
     ?>
     <dialog class="ponto-dialog" id="ponto-review" aria-labelledby="ponto-review-title">
         <header>
             <div>
                 <span><?php echo wf_home_e($userLabel); ?></span>
-                <h2 id="ponto-review-title">Conferir correção</h2>
+                <h2 id="ponto-review-title"><?php echo $isRemoval ? 'Conferir retirada' : 'Conferir inclusão'; ?></h2>
             </div>
         </header>
         <div class="ponto-dialog-total">
-            <span><?php echo $isEntry ? 'Nova entrada' : 'Nova saída'; ?></span>
-            <strong><?php echo $day->format('d/m/Y') . ' · ' . wf_home_e($isEntry ? $review['entry'] : $review['exit']); ?></strong>
+            <span><?php echo $isRemoval ? ($isEntry ? 'Retirar entrada' : 'Retirar saída') : ($isEntry ? 'Nova entrada' : 'Nova saída'); ?></span>
+            <strong><?php echo $day->format('d/m/Y') . ' · ' . wf_home_e($isRemoval ? (new DateTimeImmutable($review['remove_at']))->format('H:i:s') : ($isEntry ? $review['entry'] : $review['exit'])); ?></strong>
         </div>
-        <p>As próximas batidas mudam de tipo. Os horários continuam iguais.</p>
+        <?php if ($isRemoval): ?><p class="ponto-removal-warning">Esta batida será retirada do cálculo. O registro original permanece no histórico. A retirada cancela o XP desta batida, se concedido.</p><?php endif; ?>
+        <?php if ($review['changes']): ?><p>As próximas batidas mudam de tipo. Os horários continuam iguais.</p><?php endif; ?>
         <ul>
             <?php foreach ($review['changes'] as $change): ?>
                 <li>
@@ -350,13 +319,18 @@ function wf_ponto_review_dialog(array $review, string $csrf, string $month, stri
             <?php endforeach; ?>
         </ul>
         <form method="post" action="/">
-            <?php wf_ponto_admin_fields('ponto_incluir', $review['target'], $csrf, $month); ?>
+            <?php wf_ponto_admin_fields($isRemoval ? 'ponto_retirar' : 'ponto_incluir', $review['target'], $csrf, $month); ?>
             <input type="hidden" name="ponto_dia" value="<?php echo wf_home_e($review['day']); ?>">
-            <input type="hidden" name="ponto_entrada" value="<?php echo wf_home_e($review['entry']); ?>">
-            <input type="hidden" name="ponto_saida" value="<?php echo wf_home_e($review['exit']); ?>">
+            <?php if ($isRemoval): ?>
+                <input type="hidden" name="ponto_batida" value="<?php echo wf_home_e($review['remove_id']); ?>">
+                <input type="hidden" name="ponto_expected_at" value="<?php echo wf_home_e($review['remove_at']); ?>">
+            <?php else: ?>
+                <input type="hidden" name="ponto_entrada" value="<?php echo wf_home_e($review['entry']); ?>">
+                <input type="hidden" name="ponto_saida" value="<?php echo wf_home_e($review['exit']); ?>">
+            <?php endif; ?>
             <input type="hidden" name="ponto_confirmacao" value="<?php echo wf_home_e($review['token']); ?>">
             <button type="button" class="ponto-text-button" data-cancel autofocus>Cancelar</button>
-            <button class="wf-ponto-button">Confirmar correção</button>
+            <button class="wf-ponto-button<?php echo $isRemoval ? ' ponto-danger-button' : ''; ?>"><?php echo $isRemoval ? 'Confirmar retirada' : 'Confirmar inclusão'; ?></button>
         </form>
     </dialog>
     <?php
@@ -379,8 +353,8 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Ponto · Wimifarma</title>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
-    <link rel="stylesheet" href="/ponto.css?v=6">
-    <script src="/ponto.js?v=6" type="module"></script>
+    <link rel="stylesheet" href="/ponto.css?v=8">
+    <script src="/ponto.js?v=7" type="module"></script>
 </head>
 <body class="wf-ponto-page" data-today="<?php echo $today->format('Y-m-d'); ?>">
     <header class="ponto-top">
@@ -433,6 +407,7 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
                 <div class="ponto-month-total"><span>Total do mês</span><strong><?php echo wf_ponto_view_duration($month['month_seconds']); ?></strong></div>
             <?php endif; ?>
         </div>
+        <p class="ponto-calendar-hint"><?php echo $targetId !== null ? 'Selecione um dia para consultar, editar ou retirar batidas.' : 'Selecione um dia para ver as batidas e suas observações.'; ?></p>
         <?php if ($month === null): ?>
             <p class="wf-ponto-feedback is-error" role="alert">Não foi possível carregar o mês. Tente novamente.</p>
         <?php else: ?>

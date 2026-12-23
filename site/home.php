@@ -9,7 +9,6 @@ $hostName = preg_replace('/:\d+$/', '', $host);
 $publicHosts = array('wimifarma.com', 'www.wimifarma.com');
 $isPublicHost = in_array($hostName, $publicHosts, true);
 $baseUrl = $isPublicHost ? 'https://wimifarma.com' : '';
-$assetRoot = '/wp-content/themes/wimifarma-cashback-theme';
 $homeLogoUrl = wf_home_asset('assets/img/logo-wimifarma-home-animated.svg') . '?v=20260609-logo-animada-use';
 $homeLoginLogoUrl = $homeLogoUrl;
 $homeLoginPromoVideoUrl = wf_home_asset('assets/video/login-redirecionado.mp4') . '?v=20260601-login-redirect';
@@ -40,9 +39,7 @@ function wf_home_url(string $path): string
 
 function wf_home_asset(string $path): string
 {
-    global $assetRoot;
-
-    return wf_home_url($assetRoot . '/' . ltrim($path, '/'));
+    return wf_home_url('/' . ltrim($path, '/'));
 }
 
 function wf_home_is_https(): bool
@@ -540,7 +537,7 @@ function wf_home_shooting_star_style(int $index): string
 
 function wf_home_visitor_counter_path(): string
 {
-    return __DIR__ . '/wp-content/uploads/wimifarma-runtime/home-counter.json';
+    return __DIR__ . '/.wimi-runtime/home-counter.json';
 }
 
 const WF_HOME_VISITOR_COOKIE = 'WFHOME_VISITOR';
@@ -881,7 +878,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['wf_home_action'] 
 
 $homeAuthenticated = !empty($_SESSION['wf_home_authenticated']);
 $homeAction = $_POST['wf_home_action'] ?? null;
-$homePontoAction = $_SERVER['REQUEST_METHOD'] === 'POST' && in_array($homeAction, array('ponto_bater', 'ponto_desfazer', 'ponto_observacao', 'ponto_ajustar', 'ponto_incluir', 'ponto_folga'), true)
+$homePontoAction = $_SERVER['REQUEST_METHOD'] === 'POST' && in_array($homeAction, array('ponto_bater', 'ponto_desfazer', 'ponto_retirar', 'ponto_observacao', 'ponto_ajustar', 'ponto_incluir', 'ponto_folga'), true)
     ? $homeAction : '';
 if ($homePontoAction !== '' && !$homeAuthenticated) {
     wf_home_expired_form(true);
@@ -2453,8 +2450,8 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Wimifarma</title>
     <?php if ($homePonto !== null): ?>
-        <link rel="stylesheet" href="/ponto.css?v=7">
-        <script src="/ponto.js?v=6" type="module"></script>
+        <link rel="stylesheet" href="/ponto.css?v=8">
+        <script src="/ponto.js?v=7" type="module"></script>
     <?php endif; ?>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
     <link rel="preload" as="image" type="image/svg+xml" fetchpriority="high" href="<?php echo wf_home_e($homeLogoUrl); ?>">

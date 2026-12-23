@@ -1248,7 +1248,7 @@ Proxima rodada segura:
 
 1. Validar no VPS Financeiro sem `mysql2`/fallback/espelho, incluindo health, login, Caixa, Relatorio, CSV, endpoints internos e Pix CNPJ.
 2. Iniciar a trilha do Miauby interno em `docs/28-miauby-migracao.md`, sem quebrar `/miauw/`.
-3. Inventariar WordPress/Home somente quando a decisao for remover MySQL 100% do site publico.
+3. A Home já não depende do WordPress. Mantenha o MySQL enquanto houver consumidores de `wimifarma_app`.
 
 ## Entrega - inventario 2026-08-10
 

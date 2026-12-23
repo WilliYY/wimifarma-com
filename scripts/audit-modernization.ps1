@@ -153,20 +153,11 @@ $modules = @(
     @{
         Module = 'Home publica'
         Path = 'site/home.php'
-        Current = 'PHP estatico/desacoplado do WordPress'
-        Legacy = 'PHP simples, sem banco direto'
-        Target = 'pode ficar estatico ou virar Node depois'
+        Current = 'PHP + PostgreSQL core'
+        Legacy = 'MySQL para funcoes internas remanescentes'
+        Target = 'Preservar autenticacao central e Ponto'
         Priority = 'baixo'
-        Next = 'Nao mexer ate a troca do WordPress/site publico ser decidida.'
-    },
-    @{
-        Module = 'WordPress'
-        Path = 'site/wp-config.php'
-        Current = 'WordPress + PHP + MySQL wimifarma_wp'
-        Legacy = 'dependencia natural do WordPress em MySQL'
-        Target = 'substituir/desacoplar se a meta for zero MySQL'
-        Priority = 'ultimo / decisao de produto'
-        Next = 'Nao converter WordPress para Postgres; planejar substituicao do site publico.'
+        Next = 'Validar os modulos conectados antes de migrar dados.'
     }
 )
 

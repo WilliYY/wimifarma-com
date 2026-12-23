@@ -30,14 +30,8 @@ function wf_home_sso_secret(): string
         'wimifarma_home_sso_dev_secret_change_me',
     );
 
-    foreach (array('WIMIFARMA_HOME_SSO_SECRET', 'WP_AUTH_KEY') as $key) {
-        $value = trim((string) (getenv($key) ?: ''));
-        if (strlen($value) >= 32 && !in_array($value, $weakValues, true)) {
-            return $value;
-        }
-    }
-
-    return '';
+    $value = trim((string) (getenv('WIMIFARMA_HOME_SSO_SECRET') ?: ''));
+    return strlen($value) >= 32 && !in_array($value, $weakValues, true) ? $value : '';
 }
 
 function wf_home_sso_ttl_seconds(): int

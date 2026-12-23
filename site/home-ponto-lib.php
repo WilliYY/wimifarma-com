@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/home-auth-security.php';
+require_once __DIR__ . '/home-ponto-xp.php';
 
 function wf_ponto_origin(array $server, string $proxyIp): array
 {
@@ -66,19 +67,17 @@ function wf_ponto_save_note(PDO $pdo, int $userId, string $day, string $revision
 
 function wf_ponto_status(PDO $pdo, int $userId): array
 {
-    // Read marks, eligibility and revisions from one database snapshot, including an empty history.
-    $statement = $pdo->prepare('WITH account AS (SELECT id, active AND lower(trim(COALESCE(role, \'\'))) <> \'farmacia\' AS eligible FROM core_users WHERE id = :user_id) SELECT latest.*, account.eligible,
+    $statement = $pdo->prepare('SELECT latest.*,
         (SELECT max(change.id) FROM core_ponto_reclassifications change JOIN core_ponto_punches original ON original.id = change.punch_id WHERE original.user_id = account.id) AS revision,
         (SELECT max(undo.id) FROM core_ponto_undos undo JOIN core_ponto_punches original ON original.id = undo.punch_id WHERE original.user_id = account.id) AS undo_revision,
-        statement_timestamp() AS server_now
-        FROM (SELECT 1) seed LEFT JOIN account ON true LEFT JOIN LATERAL (
-            SELECT effective.id, effective.is_open, effective.punched_at, effective.adjusted, effective.origin_ip, effective.origin_device, effective.manual
+        account.id AS account_id
+        FROM (SELECT CAST(:user_id AS bigint) AS id) account LEFT JOIN LATERAL (
+            SELECT effective.id, effective.is_open, effective.punched_at, effective.origin_ip, effective.origin_device, effective.manual
             FROM core_ponto_effective_punches effective WHERE effective.user_id = account.id
-            ORDER BY effective.punched_at DESC, effective.id DESC LIMIT 2
-        ) latest ON true ORDER BY latest.punched_at DESC, latest.id DESC');
+            ORDER BY effective.punched_at DESC, effective.id DESC LIMIT 1
+        ) latest ON true');
     $statement->execute(['user_id' => $userId]);
-    $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
-    $row = $rows[0];
+    $row = $statement->fetch(PDO::FETCH_ASSOC);
     $timezone = new DateTimeZone('America/Sao_Paulo');
     $status = [
         'id' => ($row['id'] !== null ? (string) $row['id'] . ($row['revision'] !== null ? ':' . $row['revision'] : '') : '0')
@@ -86,22 +85,10 @@ function wf_ponto_status(PDO $pdo, int $userId): array
         'is_open' => $row['id'] !== null && in_array($row['is_open'], [true, 1, '1', 't'], true),
         'at' => $row['id'] !== null ? (new DateTimeImmutable($row['punched_at']))->setTimezone($timezone) : null,
     ];
-    $now = (new DateTimeImmutable($row['server_now']))->setTimezone($timezone);
     if ($row['id'] !== null) {
         $status['origin_ip'] = $row['origin_ip'];
         $status['origin_device'] = $row['origin_device'];
         $status['manual'] = in_array($row['manual'], [true, 1, '1', 't'], true);
-    }
-    $untouchedToday = static fn(array $mark): bool => $mark['id'] !== null
-        && !in_array($mark['adjusted'], [true, 1, '1', 't'], true)
-        && (new DateTimeImmutable($mark['punched_at']))->setTimezone($timezone)->format('Y-m-d') === $now->format('Y-m-d')
-        && new DateTimeImmutable($mark['punched_at']) <= $now;
-    if (in_array($row['eligible'], [true, 1, '1', 't'], true) && $untouchedToday($row)) {
-        $previousAt = isset($rows[1]) ? (new DateTimeImmutable($rows[1]['punched_at']))->setTimezone($timezone) : null;
-        $pair = $previousAt !== null && $untouchedToday($rows[1])
-            && in_array($rows[1]['is_open'], [true, 1, '1', 't'], true) !== $status['is_open']
-            && (float) $status['at']->format('U.u') - (float) $previousAt->format('U.u') <= 60;
-        $status['undo'] = ['pair' => $pair, 'previous_at' => $pair ? $previousAt : null];
     }
     return $status;
 }
@@ -126,57 +113,19 @@ function wf_ponto_punch(PDO $pdo, int $userId, string $expectedId): ?array
             $pdo->rollBack();
             return null;
         }
-        $statement = $pdo->prepare('INSERT INTO core_ponto_punches (user_id, is_open, origin_ip, origin_device) VALUES (:user_id, :is_open, :ip, :device)');
+        $statement = $pdo->prepare('INSERT INTO core_ponto_punches (user_id, is_open, origin_ip, origin_device) VALUES (:user_id, :is_open, :ip, :device) RETURNING id');
         $statement->bindValue(':ip', $origin['ip'], $origin['ip'] === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
         $statement->bindValue(':device', $origin['device']);
         $statement->bindValue(':user_id', $userId, PDO::PARAM_INT);
         $statement->bindValue(':is_open', !$status['is_open'], PDO::PARAM_BOOL);
         $statement->execute();
+        wf_ponto_xp_enqueue($pdo, (int) $statement->fetchColumn(), $userId);
         $status = wf_ponto_status($pdo, $userId);
         $pdo->commit();
         return $status;
     } catch (Throwable $error) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
-        }
-        throw $error;
-    }
-}
-
-function wf_ponto_undo(PDO $pdo, int $userId, string $expectedId, bool $pair = false): bool
-{
-    if (!preg_match('/^(0|[1-9][0-9]*(?::[1-9][0-9]*)?)(?::u[1-9][0-9]*)?$/D', $expectedId)) {
-        return false;
-    }
-    $pdo->beginTransaction();
-    try {
-        $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-        $statement = $pdo->prepare("SELECT id FROM core_users WHERE id = :user_id AND active = true AND lower(trim(COALESCE(role, ''))) <> 'farmacia' FOR UPDATE");
-        $statement->execute(['user_id' => $userId]);
-        if (!$statement->fetchColumn()) {
-            $pdo->rollBack();
-            return false;
-        }
-        $status = wf_ponto_status($pdo, $userId);
-        if ($status['id'] !== $expectedId || !isset($status['undo']) || ($pair && !$status['undo']['pair'])) {
-            $pdo->rollBack();
-            return false;
-        }
-        $statement = $pdo->prepare('SELECT id FROM core_ponto_effective_punches WHERE user_id = :user_id ORDER BY punched_at DESC, id DESC LIMIT 2');
-        $statement->execute(['user_id' => $userId]);
-        $ids = $statement->fetchAll(PDO::FETCH_COLUMN);
-        $statement = $pdo->prepare('INSERT INTO core_ponto_undos (punch_id, actor_user_id) VALUES (:punch_id, :actor_id)');
-        foreach (array_slice($ids, 0, $pair ? 2 : 1) as $id) {
-            $statement->execute(['punch_id' => $id, 'actor_id' => $userId]);
-        }
-        $pdo->commit();
-        return true;
-    } catch (Throwable $error) {
-        if ($pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
-        if ($error instanceof PDOException && str_starts_with((string) $error->getCode(), '23')) {
-            return false;
         }
         throw $error;
     }
@@ -302,8 +251,22 @@ function wf_ponto_set_day_off(PDO $pdo, int $actorId, int $userId, string $day, 
 
 function wf_ponto_add_missing(PDO $pdo, int $actorId, int $userId, ?DateTimeImmutable $entry, ?DateTimeImmutable $exit, ?string $confirmation = null, ?array &$preview = null): bool
 {
+    return wf_ponto_edit_sequence($pdo, $actorId, $userId, $entry, $exit, null, null, $confirmation, $preview);
+}
+
+function wf_ponto_remove(PDO $pdo, int $actorId, int $userId, string $punchId, string $expectedAt, ?string $confirmation = null, ?array &$preview = null): bool
+{
+    return wf_ponto_edit_sequence($pdo, $actorId, $userId, null, null, $punchId, $expectedAt, $confirmation, $preview);
+}
+
+// Inclusion and removal must preview the very same sequence that will be committed.
+function wf_ponto_edit_sequence(PDO $pdo, int $actorId, int $userId, ?DateTimeImmutable $entry, ?DateTimeImmutable $exit,
+    ?string $removeId, ?string $expectedAt, ?string $confirmation, ?array &$preview): bool
+{
     $preview = null;
-    if (($entry === null && $exit === null) || ($entry !== null && $exit !== null && $entry >= $exit)) {
+    $removing = $removeId !== null;
+    if ($removing ? ($entry !== null || $exit !== null || !preg_match('/^[1-9][0-9]*$/D', $removeId))
+        : (($entry === null && $exit === null) || ($entry !== null && $exit !== null && $entry >= $exit))) {
         return false;
     }
     $pdo->beginTransaction();
@@ -323,11 +286,31 @@ function wf_ponto_add_missing(PDO $pdo, int $actorId, int $userId, ?DateTimeImmu
         $statement = $pdo->prepare('SELECT id, day, day_off FROM core_ponto_days_off WHERE user_id = :user_id ORDER BY id');
         $statement->execute(['user_id' => $userId]);
         $offHistory = $statement->fetchAll(PDO::FETCH_ASSOC);
-        $token = hash('sha256', serialize([$actorId, $userId, $entry?->format('U.u'), $exit?->format('U.u'), $rows, $offHistory]));
+        $token = hash('sha256', serialize([$actorId, $userId, $entry?->format('U.u'), $exit?->format('U.u'), $removeId, $expectedAt, $rows, $offHistory]));
         // A stale confirmation never falls through to an ordinary insertion or retry.
         if ($confirmation !== null && !hash_equals($token, $confirmation)) {
             $pdo->rollBack();
             return false;
+        }
+        $removedIndex = null;
+        $zone = new DateTimeZone('America/Sao_Paulo');
+        if ($removing) {
+            foreach ($rows as $index => $row) {
+                if ((string) $row['id'] !== $removeId) continue;
+                $instant = (new DateTimeImmutable($row['punched_at']))->setTimezone($zone);
+                if ($instant->format('Y-m-d\TH:i:s.uP') !== $expectedAt) break;
+                $removedIndex = $index;
+                $removed = [
+                    'remove_id' => $removeId, 'remove_at' => $expectedAt, 'day' => $instant->format('Y-m-d'),
+                    'remove_open' => in_array($row['is_open'], [true, 1, '1', 't'], true),
+                ];
+                array_splice($rows, $index, 1);
+                break;
+            }
+            if ($removedIndex === null) {
+                $pdo->rollBack();
+                return false;
+            }
         }
         $additions = [];
         $matching = 0;
@@ -373,12 +356,11 @@ function wf_ponto_add_missing(PDO $pdo, int $actorId, int $userId, ?DateTimeImmu
         $expectOpen = true;
         $inserted = false;
         $changes = [];
-        foreach ($rows as &$row) {
+        foreach ($rows as $index => &$row) {
             $isNew = (int) $row['id'] === PHP_INT_MAX;
             $open = in_array($row['is_open'], [true, 1, '1', 't'], true);
             if ($open !== $expectOpen) {
-                // Only a correctly directed single mark may explicitly reclassify later marks.
-                if ($isNew || !$inserted || count($additions) !== 1) {
+                if ($removing ? $index < $removedIndex : ($isNew || !$inserted || count($additions) !== 1)) {
                     unset($row);
                     $pdo->rollBack();
                     return false;
@@ -397,13 +379,13 @@ function wf_ponto_add_missing(PDO $pdo, int $actorId, int $userId, ?DateTimeImmu
         $statement->execute(['user_id' => $userId]);
         $offDays = $statement->fetchAll(PDO::FETCH_COLUMN);
         foreach ($rows as $index => $row) {
-            if ((int) $row['id'] !== PHP_INT_MAX && empty($row['reclassify'])
+            if ((!$removing || $index !== $removedIndex - 1) && (int) $row['id'] !== PHP_INT_MAX && empty($row['reclassify'])
                 && (!isset($rows[$index + 1]) || ((int) $rows[$index + 1]['id'] !== PHP_INT_MAX && empty($rows[$index + 1]['reclassify'])))) {
                 continue;
             }
             $start = new DateTimeImmutable($row['punched_at']);
             $end = in_array($row['is_open'], [true, 1, '1', 't'], true)
-                ? (isset($rows[$index + 1]) ? new DateTimeImmutable($rows[$index + 1]['punched_at']) : (!empty($row['reclassify']) ? $now : $start)) : $start;
+                ? (isset($rows[$index + 1]) ? new DateTimeImmutable($rows[$index + 1]['punched_at']) : (($removing || !empty($row['reclassify'])) ? $now : $start)) : $start;
             foreach ($offDays as $offDay) {
                 $offStart = new DateTimeImmutable($offDay, new DateTimeZone('America/Sao_Paulo'));
                 if ($start < $offStart->modify('+1 day') && $end >= $offStart) {
@@ -412,18 +394,24 @@ function wf_ponto_add_missing(PDO $pdo, int $actorId, int $userId, ?DateTimeImmu
                 }
             }
         }
-        if ($changes !== [] && $confirmation === null) {
-            $preview = ['token' => $token, 'changes' => $changes];
+        if (($removing || $changes !== []) && $confirmation === null) {
+            $preview = ['token' => $token, 'changes' => $changes] + ($removed ?? []);
             $pdo->rollBack();
             return false;
         }
-        $statement = $pdo->prepare('INSERT INTO core_ponto_punches (user_id, is_open, punched_at, actor_user_id) VALUES (:user_id, :is_open, :punched_at, :actor_id)');
+        if ($removing) {
+            $statement = $pdo->prepare('INSERT INTO core_ponto_undos (punch_id, actor_user_id) VALUES (:punch_id, :actor_id)');
+            $statement->execute(['punch_id' => $removeId, 'actor_id' => $actorId]);
+            wf_ponto_xp_enqueue($pdo, (int) $removeId, $actorId);
+        }
+        $statement = $pdo->prepare('INSERT INTO core_ponto_punches (user_id, is_open, punched_at, actor_user_id) VALUES (:user_id, :is_open, :punched_at, :actor_id) RETURNING id');
         foreach ($additions as $mark) {
             $statement->bindValue(':user_id', $userId, PDO::PARAM_INT);
             $statement->bindValue(':is_open', $mark['open'], PDO::PARAM_BOOL);
             $statement->bindValue(':punched_at', $mark['at']->format('Y-m-d\TH:i:s.uP'));
             $statement->bindValue(':actor_id', $actorId, PDO::PARAM_INT);
             $statement->execute();
+            wf_ponto_xp_enqueue($pdo, (int) $statement->fetchColumn(), $actorId);
         }
         $statement = $pdo->prepare('INSERT INTO core_ponto_reclassifications (punch_id, actor_user_id, previous_open, adjusted_open, confirmation_token) VALUES (:punch_id, :actor_id, :previous_open, :adjusted_open, :token)');
         foreach ($rows as $row) {

@@ -1,5 +1,7 @@
 # 11 - Seguranca
 
+O WordPress foi retirado. Os antigos caminhos públicos do CMS devem ficar indisponíveis (410 ou 403). O acesso ao contador em `/.wimi-runtime/` é proibido. Apenas a conta mestre `adm` pode retirar batidas do Ponto, com prévia e confirmação. A recompensa é estornada de forma auditável.
+
 ## Inatividade e computadores compartilhados
 
 O cookie `WFHOME` vale para a sessão do navegador. A Home separa seus arquivos PHP em diretório privado fora do site, com modo 0700, e usa modo estrito. Após 30 dias sem visita à Home, o acesso exige autenticação. Sair, trocar de operador ou desativar a conta invalida o acesso anterior. O navegador pode restaurar cookies de sessão quando reabre as abas. Use **Sair** para encerrar o acesso no computador compartilhado.
@@ -41,7 +43,7 @@ Registra cuidados de seguranca ja existentes e riscos encontrados durante a migr
 - Cookies de sessao usam `HttpOnly` e `SameSite=Lax`.
 - A home `/` usa sessao propria `WFHOME` com cookie `HttpOnly`/`SameSite=Lax`, CSRF no formulario de login, botao `Sair` e autenticacao exclusiva em `core_users`; `adm`/`adm` e as credenciais paralelas por ambiente nao autenticam. Desde 2026-05-31, navegadores sem sessao de modulo nem `WFHOME_SSO` valido que tentam abrir paginas protegidas ou logins antigos dos modulos sao redirecionados para essa home, mantendo health checks, badges publicos e endpoints internos tokenizados fora desse redirecionamento.
 - O Miauby interno exige uma conta ativa autenticada, mas `module_key='miauw'` e sempre liberado depois do login, inclusive quando existe uma linha historica `can_access=false`. Essa excecao nao vale para `module_key='miauw_whatsapp'`: painel, fila, automacoes e configuracoes do canal continuam sob permissao individual.
-- O contador da home usa cookies anonimos `WFHOME_VISITOR` e `WFHOME_VISIT` com `HttpOnly`/`SameSite=Lax`, nao grava IP, user-agent, telefone, login nem payload bruto, e salva somente totais agregados de visitantes unicos e visitas registradas por janela de 30 minutos em `site/wp-content/uploads/wimifarma-runtime/home-counter.json`; o diretorio recebe `.htaccess` gerado para bloquear listagem/acesso direto.
+- O contador da home usa cookies anonimos `WFHOME_VISITOR` e `WFHOME_VISIT` com `HttpOnly`/`SameSite=Lax`, nao grava IP, user-agent, telefone, login nem payload bruto, e salva somente totais agregados de visitantes unicos e visitas registradas por janela de 30 minutos em `site/.wimi-runtime/home-counter.json`; o diretorio recebe `.htaccess` gerado para bloquear listagem/acesso direto.
 - A Cotacao V2 usa cookie proprio `WFCOTACAOV2`, sessao em Redis e CSRF por token de sessao.
 - Na Cotacao V2, importacao Google Sheets e restore de backup sao bloqueados para usuarios sem permissao forte (`adm`, `admin` ou `gerente`), mesmo com sessao e CSRF validos.
 - A ponte interna do Miauby para a Cotacao V2 exige `X-Miauw-Internal-Token` e fica indisponivel se `COTACAO_INTERNAL_TOKEN`/`MIAUW_GUARDIAN_TOKEN` nao estiver configurado.
@@ -73,8 +75,7 @@ Registra cuidados de seguranca ja existentes e riscos encontrados durante a migr
 - `Permissions-Policy` bloqueia camera e geolocalizacao; microfone fica liberado apenas para a propria origem (`microphone=(self)`) para permitir o botao de audio do Miauby, que ainda exige clique explicito do usuario.
 - O login Node do Cashback usa somente `core_users` e `core_login_rate_limits` no Postgres, alem do bloqueio por sessao; nao ha fallback MySQL no app desde 2026-05-30. O login PHP do Miauby tambem usa core por padrao, mantendo `wf_users`/`wf_login_rate_limits` apenas como rollback opt-in onde ainda existir.
 - A Cotacao V2 tambem limita tentativas de login por sessao e por chave em memoria `IP + usuario`, regenera a sessao apos login valido e envia headers de seguranca equivalentes aos modulos Node administrativos.
-- `xmlrpc.php` do WordPress fica bloqueado por `.htaccess` enquanto nao houver uso operacional confirmado de XML-RPC.
-- `site/wp-content/uploads/.htaccess` e `site/xp/uploads/.htaccess` bloqueiam listagem e execucao de scripts em pastas de upload versionadas.
+- `site/xp/uploads/.htaccess` bloqueia listagem e execucao de scripts em pastas de upload versionadas.
 - `scripts/check-secrets.ps1` faz uma varredura local dos arquivos versionados antes de push para detectar chaves, tokens, blocos de chave privada e atribuicoes obvias de segredo.
 - Miauby possui rotinas de redacao/evita expor alguns dados sensiveis em diagnosticos.
 - `/miauw/diagnostico.php` e restrito a `admin`, `gerente` ou `adm`, usa CSRF nas acoes e sanitiza textos de memorias, padroes e diagnosticos antes de exibir.
@@ -117,14 +118,10 @@ Registra cuidados de seguranca ja existentes e riscos encontrados durante a migr
 - `site/cashback/functions.php`
 - `apps/xp/src/server.ts`
 - `site/xp/uploads/.htaccess`
-- `site/wp-content/uploads/.htaccess`
-- `site/wp-content/plugins/.htaccess`
-- `site/wp-content/plugins/backuply/.htaccess`
 - `apps/gestao/src/server.ts`
 - `apps/cotacao/src/server.js`
 - `site/_legacy-disabled/.htaccess`
 - `site/_legacy-disabled/2026-05-29/` (quarentena de legado PHP sem acesso web)
-- `site/wp-config.php`
 - `site/miauw/miauw-funcoes.php`
 - `site/miauw/config.local.example.php`
 - `scripts/check-secrets.ps1`
@@ -169,7 +166,6 @@ Registra cuidados de seguranca ja existentes e riscos encontrados durante a migr
 - Payloads brutos da Evolution API ou WhatsApp nao devem ser persistidos em traces/logs; registrar apenas metadados sanitizados, telefone mascarado, trechos curtos de mensagem/resposta quando necessarios para sincronia operacional, status, latencia e erro resumido.
 - O painel `/miauw/whatsapp/` deve continuar limitado a status, contadores, motivos de ignorado, latencia e telefones mascarados fora da allowlist. A unica excecao permitida e o telefone completo decifrado dentro da edicao da allowlist autenticada e protegida por CSRF, para permitir correcao operacional de numeros. Nunca adicionar token ou payload bruto ao HTML. Em producao, manter `MIAUW_WHATSAPP_DASHBOARD_USER` e `MIAUW_WHATSAPP_DASHBOARD_PASSWORD` preenchidos no `.env`.
 - O Apache do container web usa formato de access log sem query string (`%m %U %H`) para evitar gravar tokens de webhook passados por URL. Nao trocar de volta para `%r`/query completa sem sanitizacao.
-- `wp-config.php`, metadados de plugins, dumps, logs, backups e chaves devem responder 403 quando chamados por HTTP. `wp-content/plugins/backuply/*.php` tambem deve responder 403 por acesso direto; o plugin, quando usado, deve rodar somente carregado pelo WordPress.
 - `/miauw/agent/status` e endpoint interno detalhado: manter token obrigatorio. Para monitoramento publico usar `/miauw/agent/health`, que deve continuar enxuto e sem lista de tools, modelos, flags ou segredos.
 - A Evolution API deve ficar fechada em `127.0.0.1:8080` e na rede Docker interna. Nao publicar `wimifarma-evolution-api` no Nginx Proxy Manager sem autenticar e revisar superficie de ataque.
 - Segredos de Evolution API, Meta Cloud API, tokens de webhook e chaves de provedores alternativos como Gemini devem ficar apenas em `.env`/config local e entrar na varredura de segredos antes do push.
@@ -187,7 +183,6 @@ Registra cuidados de seguranca ja existentes e riscos encontrados durante a migr
 
 ## Riscos ao alterar
 
-- Plugins WordPress herdados podem conter configuracoes antigas.
 - Fallbacks legados de autenticacao precisam ser endurecidos.
 - Arquivos de upload/cache podem executar codigo se configurados incorretamente.
 - Jobs cron sem token forte podem ser abusados.
@@ -197,7 +192,6 @@ Registra cuidados de seguranca ja existentes e riscos encontrados durante a migr
 - O painel de diagnostico reduz dados sensiveis, mas ainda e uma tela sensivel e deve permanecer restrito.
 - Um `COTACAO_SESSION_SECRET` fraco permite falsificacao de sessao; usar valor longo e exclusivo por ambiente.
 - Expor Postgres ou Redis publicamente permitiria leitura/alteracao de dados internos; eles devem ficar apenas na rede Docker.
-- Se algum aplicativo externo depender de XML-RPC do WordPress, o bloqueio atual em `site/.htaccess` precisara ser reavaliado com allowlist ou autenticacao especifica.
 
 ## Pendencias
 

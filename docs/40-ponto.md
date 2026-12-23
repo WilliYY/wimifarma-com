@@ -26,13 +26,13 @@ Use o botão direito sobre uma data para abrir a edição da observação. No ce
 
 ## Batida acidental
 
-Na Home, use o **×** ao lado do botão de ponto. Em **Ver meu ponto**, clique no dia de hoje e abra **Corrigir batida acidental**. Confira o horário e clique em **Confirmar correção**. **Cancelar** fecha a escolha sem alterar o ponto.
+O colaborador pode consultar a batida e incluir uma observação no próprio dia. Somente o login mestre `adm` pode retirar uma batida. Abra o dia da pessoa, confira a entrada ou saída e escolha **Retirar**. A prévia mostra a batida e as mudanças de sequência antes da confirmação. Se outro ajuste acontecer nesse intervalo, abra o dia novamente.
 
-- Se você bateu a saída sem querer, desfaça só a saída. A entrada continua válida e a jornada volta a ficar aberta.
-- Se você bateu a entrada sem querer, desfaça a entrada. O ponto volta ao estado anterior.
-- Quando as duas últimas batidas pessoais do dia ocorreram com até 60 segundos de diferença, também é possível desfazer as duas de uma vez. A opção inicial desfaz só a última.
+## XP por batida
 
-Essa ação vale apenas para a própria conta e para batidas de hoje no horário de São Paulo. Batidas incluídas ou corrigidas pelo administrador ficam protegidas. O calendário e os totais refletem a correção depois da confirmação. O registro original continua no histórico de auditoria.
+Cada entrada ou saída nova, inclusive uma inclusão manual, rende **200 XP** ao titular com perfil XP ativo. Corrigir um horário ou alterar a direção de uma batida existente não gera outro crédito. Retirar a batida estorna apenas o crédito dela. As batidas anteriores à implantação ficam sem alteração.
+
+O core enfileira a recompensa na mesma transação da batida em `core_ponto_xp_outbox`. Após a gravação, a Home sincroniza com o Postgres do XP. Em caso de falha ou vínculo ausente, a próxima consulta do titular ou do administrador ao ponto dele tenta novamente após 30 segundos. Verifique pendências por `synced_at IS NULL` e `last_error`. A origem `ponto_punch` e o ID da batida impedem duplicações. O lançamento tem valor financeiro zero, fica fora das contagens de vendas e só pode ser estornado pelo Ponto.
 
 ## Correções do administrador
 
@@ -54,7 +54,7 @@ As mudanças entre entrada e saída são gravadas em `core_ponto_reclassificatio
 
 Os formulários usam a sessão e o CSRF da Home. As ações `ponto_ajustar`, `ponto_incluir` e `ponto_folga` revalidam a conta mestre e a conta de destino dentro da transação. Cada batida verifica o último estado visto na página e serializa a gravação por usuário para impedir que um reenvio ou clique duplicado inverta o estado.
 
-A ação `ponto_desfazer` recusa um usuário de destino e usa a identidade da sessão. O servidor confere novamente as batidas sob bloqueio antes de registrar o desfazimento em `core_ponto_undos`. A view `core_ponto_effective_punches` deixa de considerar essas batidas. O campo `ponto_expected_id` é opaco e inclui as revisões de reclassificação e desfazimento para bloquear abas antigas mesmo quando o último ID visível volta a ser o anterior.
+A ação `ponto_desfazer` está desativada e retorna 403. A retirada usa `ponto_retirar`, exige autorização do mestre e prévia vinculada à pessoa, horários e folgas. A tabela `core_ponto_undos` guarda a retirada com o ator real, sem apagar o histórico.
 
 Novas batidas pessoais gravam `origin_ip` e `origin_device` em `core_ponto_punches`. A classificação usa os sinais enviados pelo navegador. Um IP pode ser compartilhado por vários aparelhos e a identificação do navegador pode mudar. Não há bloqueio de celular nem certificação de PC da farmácia.
 
@@ -64,8 +64,9 @@ Antes de publicar o PHP em um ambiente, aplique a migração versionada. Use a c
 
 ```bash
 docker exec -i wimifarma-core-db psql -X -v ON_ERROR_STOP=1 -U wimifarma_core -d wimifarma_core < ops/postgres/ponto.sql
+docker exec -i wimifarma-core-db psql -X -v ON_ERROR_STOP=1 -U wimifarma_core -d wimifarma_core < ops/postgres/ponto-xp.sql
 ```
 
-O script é reexecutável. Em caso de retorno do código, preserve as tabelas e o histórico. A suíte `scripts/test-ponto.php` usa `PONTO_TEST_DSN`, `PONTO_TEST_USER` e `PONTO_TEST_PASSWORD` com PostgreSQL descartável, em schema de teste isolado.
+Os dois scripts são reexecutáveis. Em caso de retorno do código, preserve as tabelas e o histórico. A suíte `scripts/test-ponto.php` usa `PONTO_TEST_DSN`, `PONTO_TEST_USER` e `PONTO_TEST_PASSWORD` com PostgreSQL descartável, em schema de teste isolado.
 
 Este módulo é um controle interno de jornada. O uso como registrador eletrônico oficial tem requisitos próprios de comprovante, arquivos fiscais e documentação técnica. [Ministério do Trabalho e Emprego](https://www.gov.br/trabalho-e-emprego/pt-br/assuntos/inspecao-do-trabalho/fiscalizacao-do-trabalho/rep)

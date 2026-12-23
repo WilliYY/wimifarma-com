@@ -2,7 +2,7 @@
 
 ## O que esta parte do sistema faz
 
-A arquitetura atual empacota o sistema migrado do HostGator em Docker. O container web serve WordPress, modulos PHP internos remanescentes e faz proxy para Cashback, Cotacao V2, Gestao, Pedidos, Tarefa, XP, Codigos, Financeiro, Usuarios, Login / Senha, Miauby agente e Miauby WhatsApp. O novo `wimifarma-miauby-app` fica apenas na rede Docker como servico sombra somente leitura para validar Postgres contra PHP/MySQL, sem proxy publico. Os dados ficam separados entre MySQL legado/apps, Postgres do core de autenticacao, Postgres do Cashback, Postgres da Cotacao V2, Postgres da Gestao/Pedidos, Postgres da Tarefa, Postgres do XP, Postgres de Codigos, Postgres do Financeiro, Postgres do Login / Senha, Postgres sombra do Miauby interno, Postgres do WhatsApp do Miauby e Redis de sessoes/presenca.
+A Home e o Ponto usam PHP/Apache com PostgreSQL core. A aplicação do Miauby ainda usa MySQL. Os serviços Node.js e TypeScript, incluindo Cotação e XP, usam bancos PostgreSQL separados. O WordPress foi retirado da aplicação.
 
 A direcao de arquitetura para a proxima etapa e manter uma plataforma Postgres integrada por `wimifarma_core`, sem juntar todos os dominios em um banco unico acoplado. A migracao do Miauby interno deve criar `wimifarma_miauby`/`apps/miauby` por fases, mantendo `/miauw/` e `MIAUW_*` como compatibilidade ate o corte validado.
 
@@ -16,7 +16,7 @@ Usuario/Navegador
   -> VPS Oracle/Ubuntu
   -> Nginx Proxy Manager (80/443)
   -> wimifarma-com-web:80 (Apache/PHP)
-      -> WordPress e modulos PHP
+      -> Home, Ponto e módulos PHP
       -> proxy /cashback/ para wimifarma-cashback-app:4000
       -> proxy /cotacao/ para wimifarma-cotacao-app:3000
       -> proxy /gestao/ para wimifarma-gestao-app:3200
@@ -70,7 +70,7 @@ Arquivos principais:
 - `docker/mysql/init/01-create-databases.sql`
 - `site/.htaccess`
 - `site/home.php`
-- `site/wp-config.php`
+- `site/assets/`
 - `site/cashback/` (assets e helpers PHP ainda chamados pelo Miauby; rota oficial usa `apps/cashback`)
 - `site/codigos/` (somente assets; rota oficial usa `apps/codigos`; PHP antigo arquivado)
 - `site/xp/` (somente assets/uploads; rota oficial usa `apps/xp`; PHP antigo arquivado)
@@ -176,11 +176,10 @@ Tambem nao apontar o Nginx Proxy Manager nem o Apache para `wimifarma-miauby-app
 
 ## Decisoes tecnicas ja tomadas
 
-- PHP/Apache foi escolhido por compatibilidade com WordPress e modulos PHP migrados.
+- PHP/Apache atende a Home e os módulos PHP ativos.
 - MySQL 8.0 foi usado para manter compatibilidade com dados importados.
 - `.dockerignore` reduz contexto de build para evitar enviar dados sensiveis e volume MySQL ao Docker.
-- Cache de pagina WordPress/SpeedyCache fica desligado por padrao durante a migracao. Em hosts publicos, so deve ser ativado com `WIMIFARMA_PUBLIC_PAGE_CACHE=true` depois que HTTPS e assets estiverem validados.
-- A rota publica `/` e servida por `site/home.php` via `.htaccess`, sem carregar WordPress, para estabilizar a primeira tela enquanto plugins/cache/tema do WordPress sao investigados. Em 2026-05-30, essa home ganhou um login inicial visual com sessao propria `WFHOME`, CSRF, credencial temporaria padrao `adm`/`adm`, override por ambiente e botao `Sair` antes dos cards.
+- A raiz `/` é atendida por `site/home.php` via `.htaccess`. Os recursos da Home ficam em `site/assets/`.
 - A logo oficial da marca fica versionada como SVG horizontal nos assets compartilhados dos modulos; a atualizacao de 2026-05-21 usa os mesmos nomes de arquivo para preservar rotas e cache controlado. A home publica usa uma variacao animada propria e sem fundo em `assets/img/logo-wimifarma-home-animated.gif`, sem substituir os SVGs dos modulos internos.
 - A Cotacao V2 foi separada em servico Node.js para permitir WebSocket, Postgres, Redis e evolucao mais proxima do Google Sheets sem continuar remendando a planilha PHP antiga.
 - Cashback foi cortado para `apps/cashback` com Node.js + TypeScript e Postgres dedicado `wimifarma_cashback`. A tela visual foi preservada por assets de `site/cashback`; depois da validacao de 2026-05-29, `wf_*` do Cashback fica apenas como referencia historica/backup. Em 2026-05-30, o app removeu `mysql2`, importador, espelho e fallback MySQL, e o Compose nao injeta credenciais nem flags MySQL no app.
@@ -203,9 +202,8 @@ Tambem nao apontar o Nginx Proxy Manager nem o Apache para `wimifarma-miauby-app
 ## Riscos ao alterar
 
 - Trocar nomes dos containers quebra referencias de rede e Nginx Proxy Manager.
-- Alterar `site/wp-config.php` pode quebrar WordPress e redirects.
 - Reativar cache de pagina antes de limpar `advanced-cache.php` e caches antigos pode servir HTML velho com assets `http://`.
-- Remover a regra de `site/home.php` antes de validar a home WordPress pode trazer de volta a tela publica sem CSS/estrutura.
+- Preserve a regra da raiz para a Home e o bloqueio das antigas rotas públicas.
 - Recriar o volume `mysql/` sem backup perde dados importados.
 - Recriar `cashback-data/` sem backup perde clientes, compras, creditos, resgates, mensagens, auditoria e sessoes oficiais do Cashback Node/Postgres.
 - Recriar `cotacao-data/` sem backup perde dados da Cotacao V2.

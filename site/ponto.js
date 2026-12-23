@@ -7,17 +7,6 @@ if (person) {
 }
 
 const dialog = document.getElementById('ponto-day');
-const undo = document.querySelector('.ponto-undo');
-if (undo) {
-    undo.querySelector('[data-undo-cancel]').addEventListener('click', () => {
-        undo.open = false;
-        undo.querySelector('summary').focus();
-    });
-    undo.addEventListener('toggle', () => {
-        if (undo.open) undo.scrollIntoView({block: 'nearest'});
-        else undo.querySelector('form').reset();
-    });
-}
 const review = document.getElementById('ponto-review');
 if (review) {
     review.querySelector('[data-cancel]').addEventListener('click', () => review.close());
@@ -36,14 +25,19 @@ function renderMark(mark) {
     row.querySelector('[data-adjusted]').hidden = !mark.adjusted;
     const edit = row.querySelector('[data-edit]');
     if (edit) {
-        const form = row.querySelector('form');
+        const form = row.querySelector('[data-edit-form]');
+        const remove = row.querySelector('.ponto-remove');
+        remove.elements.ponto_batida.value = mark.id;
+        remove.elements.ponto_expected_at.value = mark.at;
+        remove.querySelector('button').setAttribute('aria-label', 'Ver retirada da ' + mark.type.toLowerCase() + ' das ' + mark.at.slice(11, 19));
+        remove.querySelector('button').textContent = 'Ver retirada';
         form.elements.ponto_batida.value = mark.id;
         form.elements.ponto_expected_at.value = mark.at;
         form.elements.ponto_novo_horario.value = mark.at.slice(0, 19);
         edit.addEventListener('click', () => {
             form.hidden = !form.hidden;
             edit.setAttribute('aria-expanded', String(!form.hidden));
-            edit.textContent = form.hidden ? 'Ajustar' : 'Cancelar';
+            edit.textContent = form.hidden ? 'Editar horário' : 'Cancelar edição';
             if (!form.hidden) form.elements.ponto_novo_horario.focus();
             else {
                 form.elements.ponto_novo_horario.value = mark.at.slice(0, 19);
@@ -73,11 +67,6 @@ function openDay(day, editNote = false) {
         form.elements.ponto_dia.value = day.date;
         form.elements.ponto_revisao.value = day.revision;
         form.elements.observacao.value = day.note;
-    }
-    if (undo) {
-        undo.open = false;
-        undo.querySelector('form').reset();
-        undo.hidden = day.marks[count - 1]?.at !== undo.dataset.undoAt;
     }
     const add = dialog.querySelector('.ponto-add');
     if (add) {
@@ -114,7 +103,7 @@ function restoreRejectedChange(add, retry) {
         const field = row.querySelector('[name=ponto_novo_horario]');
         row.querySelector('[data-edit]').click();
         field.value = data.value;
-        row.querySelector('form').before(error);
+        row.querySelector('[data-edit-form]').before(error);
     } else {
         add.elements.ponto_entrada.value = data.entry;
         add.elements.ponto_saida.value = data.exit;

@@ -11,9 +11,9 @@ Apenas o banco `wimifarma-cotacao-db` usa `postgres:19-alpine`. O Compose monta 
 
 ## Preflight das credenciais em produção
 
-Antes de recriar serviços em produção, executar `set -o pipefail` e `docker compose config --format json | python3 scripts/check-production-compose.py` no VPS. O preflight valida a configuração efetiva do MySQL, do WordPress e da Comissão. Ele mostra somente os nomes das variáveis com problema. Não salvar a saída de `docker compose config` em log ou arquivo compartilhado, pois ela contém os segredos resolvidos.
+Antes de recriar serviços em produção, executar `set -o pipefail` e `docker compose config --format json | python3 scripts/check-production-compose.py`. Corrigir qualquer erro antes da recriação. Verificar as credenciais do MySQL, os segredos da Home e da Comissão e a correspondência entre as credenciais de cada aplicação e seu banco, incluindo o XP do Ponto.
 
-Provisionar `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`, `COMISSAO_POSTGRES_PASSWORD`, `COMISSAO_SESSION_SECRET` e as oito `WP_*_KEY`/`WP_*_SALT` no `.env` privado do VPS. A troca de senha de banco já inicializado exige atualizar o usuário no banco e seus consumidores. Recriar apenas os serviços afetados depois de backup validado e usar uma janela compatível com a operação. Chaves do WordPress e secret da Comissão renovam sessões. A Home central usa seu próprio segredo SSO.
+Provisionar senhas fortes distintas para MySQL, Comissão e XP, além dos segredos próprios da Home e da Comissão. O preflight verifica tamanhos e correspondência entre os serviços sem imprimir valores.
 
 ## Gestão do VPS
 
@@ -27,9 +27,11 @@ O serviço `wimifarma-database-backup.timer` agenda a cópia dos 14 PostgreSQL e
 
 Pelo menos uma cópia precisa ficar fora do VPS. Uma cópia local criptografada e validada no computador foi criada em 22/11/2026. Ela corresponde à primeira execução. O timer do VPS não atualiza essa cópia por conta própria. Mantenha a chave de recuperação separada do arquivo criptografado.
 
-## Atualização do núcleo WordPress
+## Retirada do WordPress em 23/12/2026
 
-A atualização da versão 6.9.4 para 6.9.12 usa somente arquivos oficiais do núcleo, conferidos pelo serviço de checksums do WordPress. O banco mantém a mesma versão de schema. Preservar `wp-config.php`, plugins, temas e dados. Validar a Home independente e o formulário do WordPress após publicar. [Notas oficiais da atualização](https://wordpress.org/documentation/wordpress-version/version-6-9-12/).
+Home, login, Ponto e Miauby utilizam rotas próprias. O antigo CMS, os plugins, o tema e o inicializador `index.php` foram retirados. Não restaure essas rotas no rollback. Preserve o bloqueio HTTP 410 e a compatibilidade dos endereços antigos dos arquivos estáticos. O banco histórico `wimifarma_wp`, os arquivos e os registros de acesso ficam preservados para investigação, sem servir conteúdo. O MySQL `wimifarma_app` permanece em uso.
+
+Prepare `site/.wimi-runtime/` gravável por `www-data` com modo 0700. Em uma migração, preserve apenas o contador `home-counter.json` do runtime anterior ali. A pasta deve retornar 403 pela web. Valide a Home por GET, os recursos em `/assets/`, o bloqueio das rotas antigas e as permissões do PHP. Para o Ponto, siga as duas migrações em [docs/40](40-ponto.md). O serviço web recebe `PONTO_XP_PG_PASSWORD` da configuração do XP.
 
 ## O que esta parte do sistema faz
 
@@ -82,19 +84,9 @@ Higiene de pastas no VPS:
 - `ops/evolution/`
 - `.env`
 - `.env.example`
-- `site/wp-config.php`
 - `site/.htaccess`
 - `site/home.php`
 - `site/miauw/agent-context.php`
-- `site/wp-content/mu-plugins/wimifarma-public-https.php`
-- `site/wp-content/themes/wimifarma-cashback-theme/functions.php`
-- `site/wp-content/themes/wimifarma-cashback-theme/header.php`
-- `site/wp-content/themes/wimifarma-cashback-theme/front-page.php`
-- `site/wp-content/advanced-cache.php`
-- `site/wp-content/endurance-page-cache/`
-- `site/wp-content/cache/`
-- `site/wp-content/uploads/wimifarma-runtime/` (runtime ignorado para contador anonimo da home)
-- `site/wp-content/speedycache-config/`
 - `cotacao-data/`
 - `cashback-data/`
 - `core-data/`
@@ -141,22 +133,14 @@ Higiene de pastas no VPS:
 - Nao expor MySQL publicamente.
 - Nao usar porta de tunel no proxy publico.
 - Manter o Nginx Proxy Manager enviando `X-Forwarded-Proto: https` para o Apache.
-- Manter `site/wp-config.php` reconhecendo HTTPS atras do proxy para evitar CSS/JS com `http://`.
-- Para hosts publicos `wimifarma.com` e `www.wimifarma.com`, manter `site/wp-config.php` forcando HTTPS e canonicalizando `WP_HOME`/`WP_SITEURL` para `https://wimifarma.com`.
-- Manter `site/wp-content/mu-plugins/wimifarma-public-https.php` ativo para normalizar URLs publicas de tema/plugins para `https://wimifarma.com`.
 - Manter a camada de normalizacao HTTPS no tema `wimifarma-cashback-theme`, porque a home depende do tema e pode continuar quebrada se algum arquivo runtime impedir o MU plugin de atuar.
-- Manter cache de pagina WordPress/SpeedyCache desligado por padrao durante a migracao.
-- Em hosts publicos, ativar page cache somente com `WIMIFARMA_PUBLIC_PAGE_CACHE=true` depois que o HTML publico nao contiver assets `http://wimifarma.com/...`.
 - Quando aparecer home sem CSS/JS por mixed content, limpar ou mover `advanced-cache.php`, `cache/` e `speedycache-config/` antes de culpar tema ou proxy.
 - Manter `site/.htaccess` redirecionando HTTP publico para HTTPS sem afetar `127.0.0.1:3002`.
-- Manter `site/.htaccess` servindo `/` por `site/home.php` enquanto a home WordPress nao estiver validada em producao.
 - Manter a home como ponto central de entrada dos modulos internos: se uma rota protegida ou login legado de modulo for aberta sem sessao nem `WFHOME_SSO`, o navegador deve voltar para `/`. Em producao, garantir `WIMIFARMA_HOME_SSO_SECRET` ou `WP_AUTH_KEY` forte para que a home consiga entregar SSO aos modulos depois do login.
-- Manter `site/wp-content/uploads/wimifarma-runtime/` gravavel pelo container web para o contador anonimo da home; o diretorio fica fora do Git, armazena somente totais e recebe `.htaccess` gerado com bloqueio de listagem/acesso direto.
 - Manter os aliases simples em `site/.htaccess`: `/pedido` redireciona para `/pedidos/` e `/tarefas` para `/tarefa/`; sem SSO, esses destinos tambem voltam para `/`.
 - `site/home.php` deve responder com header `X-Served-By: wimifarma-static-home`; se esse header nao aparecer no VPS, o proxy/container provavelmente nao esta servindo esta versao.
 - `https://wimifarma.com/home.php` nao pode retornar 404 depois do deploy; se retornar, o commit com `site/home.php` nao chegou ao destino publico ou o proxy aponta para outra copia.
 - A home `/` e os modulos Node publicados por proxy devem manter headers de seguranca basicos nas respostas HTML e APIs: `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy` e `Strict-Transport-Security` quando a requisicao publica for HTTPS.
-- `site/wp-content/endurance-page-cache/` e cache legado de HostGator e nao deve ser versionado nem preservado como fonte da home.
 - Manter `docker/php/Dockerfile` com `AllowOverride All` para que o Apache leia `site/.htaccess`.
 - Manter o proxy Apache de `/cashback/` para `wimifarma-cashback-app:4000`; o Nginx Proxy Manager continua apontando somente para `wimifarma-com-web:80`. `site/cashback` preserva assets e helpers PHP ainda usados pelo Miauby, mas bloqueia PHP direto por HTTP via `.htaccess`; financeiro antigo dentro de Cashback fica arquivado em `site/_legacy-disabled/2026-05-29/cashback-financeiro-php/`.
 - Manter o proxy Apache de `/cotacao/` para `wimifarma-cotacao-app:3000`; o Nginx Proxy Manager continua apontando somente para `wimifarma-com-web:80`.
@@ -225,25 +209,22 @@ Higiene de pastas no VPS:
 - DNS deve ser gerenciado na GoDaddy.
 - Nginx Proxy Manager deve concentrar SSL e dominios.
 - O Compose atual publica web apenas em `127.0.0.1:3002`.
-- WordPress precisa tratar `X-Forwarded-Proto: https` como HTTPS real, porque o Apache recebe HTTP interno do proxy.
-- O WordPress tambem forca HTTPS para `wimifarma.com` e `www.wimifarma.com`, define `WP_CONTENT_URL` publico e usa um MU plugin para corrigir URLs que plugins/tema emitam como `http://`.
 - O redirect HTTP -> HTTPS tambem fica protegido por `.htaccess` para cobrir casos em que o Force SSL do proxy nao aplicar como esperado.
-- A raiz `/` e roteada para `site/home.php`, uma home independente do WordPress com CSS embutido, para evitar que cache/plugin/tema antigo quebre a primeira tela publica durante a migracao.
-- O Apache do container habilita `AllowOverride All` em `/var/www/html` para permitir regras do WordPress e redirects do projeto.
-- `WP_CACHE` e `advanced-cache.php` ficam opt-in durante a migracao. Em `wimifarma.com`/`www.wimifarma.com`, `site/wp-config.php` ignora `WP_CACHE=true` e so permite cache de pagina se `WIMIFARMA_PUBLIC_PAGE_CACHE=true`.
+- A raiz `/` e roteada para `site/home.php`, uma Home em PHP com CSS embutido, para evitar que cache/plugin/tema antigo quebre a primeira tela publica durante a migracao.
+- O Apache habilita `AllowOverride All` na raiz do site para aplicar as regras da Home e os bloqueios do `.htaccess`.
 - O tema `wimifarma-cashback-theme` tambem normaliza URLs publicas para HTTPS, gera assets da home com helper proprio e usa buffer de saida no frontend publico como segunda camada contra mixed content.
-- A Cotacao V2 roda fora do PHP/WordPress: Apache faz proxy de `/cotacao/` para Node, Node usa Postgres para dados vivos e Redis para sessoes/presenca.
+- A Cotacao V2 roda em Node.js: Apache faz proxy de `/cotacao/` para Node, Node usa Postgres para dados vivos e Redis para sessoes/presenca.
 - O core de autenticacao em Postgres usa `wimifarma-core-db` para `core_users`, `core_audit_logs` e `core_login_rate_limits`, e `wimifarma-core-migrator` sincroniza `wf_users`. Cotacao, Gestao, Pedidos, Tarefa, Cashback e Financeiro usam core sem fallback MySQL; Miauby PHP usa core por padrao, com fallback MySQL apenas como rollback opt-in onde existir.
-- Cashback roda fora do PHP/WordPress: Apache faz proxy de `/cashback/` para Node, Node usa Postgres para clientes, atendentes, compras, creditos, resgates, mensagens, auditoria e sessoes; MySQL nao existe no codigo/dependencias do app desde 2026-05-30.
-- A Gestao roda fora do PHP/WordPress: Apache faz proxy de `/gestao/` para Node, Node usa Postgres para contas, pagamentos, auditoria e sessoes, e nao abre conexao MySQL em runtime.
-- Tarefa roda fora do PHP/WordPress: Apache faz proxy de `/tarefa/` para Node, Node usa Postgres para tarefas, auditoria e sessoes, e usa `core_users` como login unico. O app nao recebe MySQL no runtime normal.
-- XP roda fora do PHP/WordPress: Apache faz proxy de `/xp/` para Node, Node usa Postgres para funcionarios, vendas, configuracoes, auditoria e sessoes. MySQL `wf_xp_*` fica apenas como referencia historica/backup; o app atual nao possui caminho MySQL de runtime.
-- Codigos roda fora do PHP/WordPress: Apache faz proxy de `/codigos/` para Node, Node usa Postgres para itens, blocos EAN, auditoria e sessoes. O app nao recebe MySQL no runtime normal.
-- Financeiro roda fora do PHP/WordPress: Apache faz proxy de `/financeiro/` para Node, Node usa Postgres para fechamentos, lancamentos, auditoria, idempotencia interna e sessoes; desde 2026-05-30 nao ha caminho runtime de MySQL, e rollback exige restaurar versao/imagem anterior com backup validado.
-- Bloco de notas/lembretes roda fora do PHP/WordPress: Apache faz proxy de `/notas/` para Node, Node usa Postgres dedicado para notas, ordem manual, auditoria e sessoes, e usa `core_users` como login unico. A Gestao preserva a tabela antiga apenas para importacao historica.
-- Usuarios roda fora do PHP/WordPress: Apache faz proxy de `/usuarios/` para Node, Node usa Postgres core para usuarios, permissoes, vinculo XP, vinculos seguros de WhatsApp, auditoria e sessoes, consulta o Postgres do XP apenas para listar funcionarios ativos e chama Miauby WhatsApp por endpoint interno tokenizado para allowlist por usuario.
+- Cashback roda em Node.js: Apache faz proxy de `/cashback/` para Node, Node usa Postgres para clientes, atendentes, compras, creditos, resgates, mensagens, auditoria e sessoes; MySQL nao existe no codigo/dependencias do app desde 2026-05-30.
+- A Gestao roda em Node.js: Apache faz proxy de `/gestao/` para Node, Node usa Postgres para contas, pagamentos, auditoria e sessoes, e nao abre conexao MySQL em runtime.
+- Tarefa roda em Node.js: Apache faz proxy de `/tarefa/` para Node, Node usa Postgres para tarefas, auditoria e sessoes, e usa `core_users` como login unico. O app nao recebe MySQL no runtime normal.
+- XP roda em Node.js: Apache faz proxy de `/xp/` para Node, Node usa Postgres para funcionarios, vendas, configuracoes, auditoria e sessoes. MySQL `wf_xp_*` fica apenas como referencia historica/backup; o app atual nao possui caminho MySQL de runtime.
+- Codigos roda em Node.js: Apache faz proxy de `/codigos/` para Node, Node usa Postgres para itens, blocos EAN, auditoria e sessoes. O app nao recebe MySQL no runtime normal.
+- Financeiro roda em Node.js: Apache faz proxy de `/financeiro/` para Node, Node usa Postgres para fechamentos, lancamentos, auditoria, idempotencia interna e sessoes; desde 2026-05-30 nao ha caminho runtime de MySQL, e rollback exige restaurar versao/imagem anterior com backup validado.
+- Bloco de notas/lembretes roda em Node.js: Apache faz proxy de `/notas/` para Node, Node usa Postgres dedicado para notas, ordem manual, auditoria e sessoes, e usa `core_users` como login unico. A Gestao preserva a tabela antiga apenas para importacao historica.
+- Usuarios roda em Node.js: Apache faz proxy de `/usuarios/` para Node, Node usa Postgres core para usuarios, permissoes, vinculo XP, vinculos seguros de WhatsApp, auditoria e sessoes, consulta o Postgres do XP apenas para listar funcionarios ativos e chama Miauby WhatsApp por endpoint interno tokenizado para allowlist por usuario.
 - Calendario foi retirado em 2026-10-28; o Apache encerra suas rotas com HTTP 410.
-- Login / Senha roda fora do PHP/WordPress: Apache faz proxy de `/login-senha/` para Node, Node usa Postgres dedicado para o cofre, revalida usuario/permissao no core e nao deve ser publicado direto fora do Apache.
+- Login / Senha roda em Node.js: Apache faz proxy de `/login-senha/` para Node, Node usa Postgres dedicado para o cofre, revalida usuario/permissao no core e nao deve ser publicado direto fora do Apache.
 - Backups manuais da tela da Cotacao V2 ficam em `cotacao-data/backups`. O timer `wimifarma-cotacao-backup.timer` gera diariamente um dump Postgres customizado em `cotacao-data/automatic-backups`, valida com `pg_restore --list`, grava SHA-256 e retem 30 dias. Ambos ficam fora do Git; ainda e necessaria uma copia externa/off-host.
 - A Fase 7/8/9/10/11/12/13/14/15/16/17/18/19 do Miauby adiciona `wimifarma-miauw-agent`, o adaptador PHP sombra, o corte por `MIAUW_ENGINE`, o contrato versionado de personalidade, contratos de tools enviados do PHP ao Node, ponte PHP de tools, roteador de estilo/memoria aprovada, treinador, perfis de voz e audio por transcricao confirmada. O deploy de mudancas no servico deve rebuildar `wimifarma-miauw-agent` e `wimifarma-com-web`; mudancas so no adaptador PHP podem rebuildar apenas `wimifarma-com-web`.
 - O bridge WhatsApp do Miauby adiciona `wimifarma-miauw-whatsapp` e `wimifarma-miauw-whatsapp-db`. Deploys desse canal devem rebuildar o bridge, garantir o Postgres dedicado e rebuildar `wimifarma-com-web` quando houver mudanca no proxy Apache.
@@ -264,15 +245,11 @@ Higiene de pastas no VPS:
 - Remover o proxy Apache de `/miauw/agent/` nao derruba o chat PHP atual quando `MIAUW_ENGINE=php`, mas impede validar o agente Node do Miauby e quebra o motor `node`.
 - Trocar DNS antes do app estar saudavel derruba o site.
 - Ativar SSL forcado antes do certificado funcionar bloqueia acesso.
-- Se o WordPress nao reconhecer HTTPS atras do proxy, ele gera assets `http://` e o navegador bloqueia CSS/JS por mixed content.
 - Uma regra de HTTPS sem considerar `X-Forwarded-Proto` pode criar loop infinito atras do proxy.
 - Se `AllowOverride` ficar desativado, o `.htaccess` sera ignorado e `http://wimifarma.com` podera continuar respondendo 200.
-- Remover a canonicalizacao publica em `wp-config.php` pode fazer `www.wimifarma.com` ou assets do tema voltarem para `http://`.
 - Remover o MU plugin de HTTPS publico pode permitir que plugins antigos voltem a emitir assets inseguros.
 - Remover a normalizacao HTTPS do tema pode quebrar a home mesmo que outras rotas continuem funcionando.
-- `advanced-cache.php` do SpeedyCache roda antes dos MU plugins quando `WP_CACHE` esta ligado; ele pode servir uma home antiga com URLs `http://` mesmo que o resto do WordPress ja esteja corrigido.
 - Se `X-Served-By: wimifarma-static-home` nao aparecer na rota `/`, nao investigar CSS primeiro; validar `git log`, rebuild do container e destino do Nginx Proxy Manager.
-- Se a rota publica ainda mostrar `wfwc-home-launchpad`, validar tambem se `site/wp-content/endurance-page-cache/` foi removido/ignorado no deploy.
 - Apagar `cotacao-data/` remove dados da Cotacao V2. Fazer backup antes de qualquer limpeza ou troca de volume.
 - Apagar `core-data/` remove a autenticacao/auditoria compartilhada em Postgres. Cotacao, Gestao, Pedidos, Cashback, Miauby PHP e os modulos Node com auth core param de autenticar; rollback MySQL so existe onde ainda estiver documentado e nao cobre mais Gestao.
 - Apagar `cashback-data/` remove clientes, compras, creditos, resgates, mensagens, auditoria e sessoes oficiais do Cashback Node/Postgres. Fazer backup antes de qualquer limpeza ou troca de volume; `wf_*` no MySQL e apenas referencia historica, e nao recebe espelho do app atual.
@@ -293,9 +270,7 @@ Higiene de pastas no VPS:
 - Confirmar propagacao DNS definitiva nos principais resolvedores.
 - Validar certificado Let's Encrypt para `wimifarma.com` e `www.wimifarma.com` apos cada mudanca de proxy.
 - Validar se o HTML publico gera assets com `https://`.
-- Validar no VPS que `/` responde por `site/home.php` antes de mexer novamente no tema WordPress.
 - Remover caches runtime antigos do VPS para uma pasta de quarentena depois de backup/validacao.
-- Limpar cache runtime do SpeedyCache no VPS apos o deploy da correcao de HTTPS/cache.
 - Criar rotina de rollback.
 - Replicar os dumps automaticos de `cotacao-data/automatic-backups` para um destino externo/off-host e testar restauracao periodica fora do banco ativo.
 - Criar rotina agendada e externa de backup para `gestao-data/postgres` antes de uso amplo da Gestao administrativa.

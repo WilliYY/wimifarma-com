@@ -18,7 +18,6 @@ function miauw_system_map_needs_context(string $message): bool
 function miauw_system_map_base_dirs(): array
 {
     return array(
-        'Home WordPress' => dirname(__DIR__) . '/wimifarma-cashback-theme',
         'Cashback' => dirname(__DIR__) . '/cashback',
         'Cotacao' => dirname(__DIR__) . '/cotacao',
         'Financeiro' => dirname(__DIR__) . '/financeiro',

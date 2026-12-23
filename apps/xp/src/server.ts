@@ -88,6 +88,7 @@ type SaleRow = {
   created_at: string;
   deleted_at: string | null;
   deleted_by: number | null;
+  source: string | null;
   employee_name?: string;
 };
 
@@ -1180,7 +1181,7 @@ async function deleteSale(id: number, userId: number): Promise<void> {
   try {
     await client.query('BEGIN');
     const updated = await client.query<SaleRow>(
-      'UPDATE xp_sales SET deleted_at = NOW(), deleted_by = $1 WHERE id = $2 AND deleted_at IS NULL RETURNING *',
+      "UPDATE xp_sales SET deleted_at = NOW(), deleted_by = $1 WHERE id = $2 AND deleted_at IS NULL AND source IS DISTINCT FROM 'ponto_punch' RETURNING *",
       [userId, id],
     );
     const sale = updated.rows[0];
@@ -1208,8 +1209,8 @@ async function postgresStats(): Promise<Record<string, unknown>> {
     SELECT
       (SELECT COUNT(*) FROM xp_employees) AS employees_total,
       (SELECT COUNT(*) FROM xp_employees WHERE status = 'ativo' AND deleted_at IS NULL) AS employees_active,
-      (SELECT COUNT(*) FROM xp_sales) AS sales_total,
-      (SELECT COUNT(*) FROM xp_sales WHERE deleted_at IS NULL) AS sales_active,
+      (SELECT COUNT(*) FROM xp_sales WHERE source IS DISTINCT FROM 'ponto_punch') AS sales_total,
+      (SELECT COUNT(*) FROM xp_sales WHERE deleted_at IS NULL AND source IS DISTINCT FROM 'ponto_punch') AS sales_active,
       (SELECT COALESCE(SUM(amount_cents), 0) FROM xp_sales WHERE deleted_at IS NULL) AS amount_cents_active,
       (SELECT COALESCE(SUM(xp_points), 0) FROM xp_sales WHERE deleted_at IS NULL) AS xp_points_active,
       (SELECT COUNT(*) FROM xp_settings) AS settings_total
@@ -1475,10 +1476,11 @@ function renderRecent(req: Request, sales: SaleRow[]): string {
   return `<section class="xp-recent xp-settings-only" aria-label="Lancamentos recentes"><h2>Ultimos lancamentos</h2><div class="xp-recent-list">${sales
     .map((sale) => {
       const note = cleanText(sale.note || '', 255);
+      const isPonto = sale.source === 'ponto_punch';
       return `<article>
-        <div class="xp-recent-main"><strong>${e(sale.employee_name || 'Funcionario')}</strong><span>${e(brDate(sale.sale_date))}</span>${note ? `<p class="xp-recent-note"><span>Observacao</span>${e(note)}</p>` : ''}</div>
+        <div class="xp-recent-main"><strong>${e(sale.employee_name || 'Funcionario')}</strong><span>${e(brDate(sale.sale_date))}</span>${isPonto ? '<span>Ponto</span>' : ''}${note ? `<p class="xp-recent-note"><span>Observacao</span>${e(note)}</p>` : ''}</div>
         <div class="xp-recent-xp" aria-label="XP do lancamento"><span>${e(formatNumber(sale.xp_points))} XP</span></div>
-        <form method="post">${csrfField(req)}<input type="hidden" name="action" value="delete_sale"><input type="hidden" name="sale_id" value="${e(sale.id)}"><button type="submit" class="xp-mini-danger" data-xp-confirm="Cancelar este lancamento?">Cancelar</button></form>
+        ${isPonto ? '<span>Estorno pelo Ponto</span>' : `<form method="post">${csrfField(req)}<input type="hidden" name="action" value="delete_sale"><input type="hidden" name="sale_id" value="${e(sale.id)}"><button type="submit" class="xp-mini-danger" data-xp-confirm="Cancelar este lancamento?">Cancelar</button></form>`}
       </article>`;
     })
     .join('')}</div></section>`;

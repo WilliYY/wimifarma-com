@@ -89,13 +89,13 @@ ExpiresByType application/javascript "access plus 1 hour"
 </FilesMatch>
 <IfModule mod_rewrite.c>
 RewriteEngine On
-RewriteRule ^wp-content/plugins/[^/]+/(?:readme|changelog|changes|license)\.(?:txt|md)$ - [F,L,NC]
+RewriteRule ^\.wimi-runtime(?:/|$) - [F,L,NC]
 </IfModule>
 # END Wimifarma sensitive file hardening
 
 # O site interno serve somente as rotas próprias e os arquivos públicos necessários.
 <IfModule mod_rewrite.c>
 RewriteEngine On
-RewriteRule ^wp-content/themes/wimifarma-cashback-theme/assets/(img|video)/[A-Za-z0-9._-]+\.(svg|png|jpg|gif|mp4|webp)$ - [END]
+RewriteRule ^wp-content/themes/wimifarma-cashback-theme/assets/(img|video)/([A-Za-z0-9._-]+\.(?:svg|png|jpg|gif|mp4|webp))$ /assets/$1/$2 [END]
 RewriteRule ^(?:wp-|xmlrpc\.php|index\.php|readme\.html|license\.txt) - [G,L,NC]
 </IfModule>

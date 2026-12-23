@@ -1106,7 +1106,7 @@ function renderPage(req: Request, user: User, entries: EntryRow[], archivedEntri
 <body data-base-path="${e(basePath)}" data-vault-scope="${e(view.scope)}">
   <header class="vault-topbar">
     <a class="vault-brand" href="/" aria-label="Ir para Home">
-      <img src="/wp-content/themes/wimifarma-cashback-theme/assets/img/logo-wimifarma.svg" alt="Wimifarma">
+      <img src="/assets/img/logo-wimifarma.svg" alt="Wimifarma">
     </a>
     <nav>
       ${renderTopNav(req, user)}

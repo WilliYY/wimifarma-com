@@ -33,6 +33,23 @@ function wf_home_ponto_month(mixed $value): ?DateTimeImmutable
 
 function wf_home_ponto_admin_write(PDO $db, int $userId, int $targetId, string $action): array
 {
+    if ($action === 'ponto_retirar') {
+        $id = wf_home_ponto_id($_POST['ponto_batida'] ?? null);
+        $expected = $_POST['ponto_expected_at'] ?? null;
+        $token = $_POST['ponto_confirmacao'] ?? null;
+        if ($id === null || !is_string($expected) || strlen($expected) > 40
+            || ($token !== null && (!is_string($token) || !preg_match('/^[a-f0-9]{64}$/D', $token)))) {
+            return ['ok' => false, 'message' => 'Abra a batida novamente.'];
+        }
+        $preview = null;
+        if (wf_ponto_remove($db, $userId, $targetId, (string) $id, $expected, $token, $preview)) {
+            return ['ok' => true, 'message' => 'Batida retirada pelo administrador.'];
+        }
+        if ($preview !== null) {
+            return ['review' => $preview + ['action' => $action, 'target' => $targetId]];
+        }
+        return ['ok' => false, 'message' => 'Não foi possível retirar. Confira se a batida mudou ou se o período atravessa uma folga.'];
+    }
     if ($action === 'ponto_ajustar') {
         $punchId = wf_home_ponto_id($_POST['ponto_batida'] ?? null);
         $expectedAt = $_POST['ponto_expected_at'] ?? null;
@@ -101,13 +118,16 @@ function wf_home_ponto_handle_post(?PDO $db, int $userId, bool $canAdjust, strin
         exit;
     }
 
-    $undo = $action === 'ponto_desfazer';
+    if ($action === 'ponto_desfazer') {
+        http_response_code(403);
+        exit('Somente a conta mestre pode retirar uma batida pelo calendário.');
+    }
     $note = $action === 'ponto_observacao';
-    if (($undo || $note) && isset($_POST['ponto_usuario'])) {
+    if ($note && isset($_POST['ponto_usuario'])) {
         http_response_code(403);
         exit('Esta ação só está disponível no seu próprio ponto.');
     }
-    $adjusting = !$undo && !$note && $action !== 'ponto_bater';
+    $adjusting = !$note && $action !== 'ponto_bater';
     if ($adjusting && !$canAdjust) {
         http_response_code(403);
         exit('Apenas a conta mestre pode ajustar horários.');
@@ -116,7 +136,7 @@ function wf_home_ponto_handle_post(?PDO $db, int $userId, bool $canAdjust, strin
     $feedback = array('ok' => false, 'message' => 'Não foi possível registrar. Confira o estado atual do ponto antes de tentar novamente.');
     $targetId = $adjusting ? wf_home_ponto_id($_POST['ponto_usuario'] ?? null) : null;
     $month = wf_home_ponto_month($_POST['mes'] ?? null);
-    $returnPath = $adjusting || $note || ($undo && ($_POST['ponto_return'] ?? null) !== 'home') || ($_POST['ponto_return'] ?? null) === 'ponto'
+    $returnPath = $adjusting || $note || ($_POST['ponto_return'] ?? null) === 'ponto'
         ? wf_ponto_url($month, $targetId) : '/#ponto';
 
     if ($db !== null) {
@@ -130,15 +150,6 @@ function wf_home_ponto_handle_post(?PDO $db, int $userId, bool $canAdjust, strin
                     && is_string($text) && strlen($text) <= 1500 && is_string($revision)
                     && wf_ponto_save_note($db, $userId, $day, $revision, str_replace("\r\n", "\n", $text))) {
                     $feedback = ['ok' => true, 'message' => trim($text) === '' ? 'Observação removida.' : 'Observação salva.'];
-                }
-            } elseif ($undo) {
-                $expectedId = $_POST['ponto_expected_id'] ?? null;
-                $choice = $_POST['ponto_desfazer'] ?? null;
-                if (is_string($expectedId) && strlen($expectedId) <= 100 && in_array($choice, ['ultima', 'duas'], true)
-                    && wf_ponto_undo($db, $userId, $expectedId, $choice === 'duas')) {
-                    $feedback = ['ok' => true, 'message' => $choice === 'duas' ? 'As duas batidas foram desfeitas.' : 'Última batida desfeita.'];
-                } else {
-                    $feedback = ['ok' => false, 'message' => 'A batida mudou ou não pode ser desfeita. Confira o ponto de hoje.'];
                 }
             } elseif ($adjusting) {
                 if ($targetId !== null) {
@@ -158,9 +169,22 @@ function wf_home_ponto_handle_post(?PDO $db, int $userId, bool $canAdjust, strin
         }
     }
 
+    if ($db && !empty($feedback['ok']) && in_array($action, ['ponto_bater', 'ponto_retirar', 'ponto_incluir'], true)) {
+        wf_home_ponto_sync_rewards($db, $targetId ?? $userId);
+    }
     $_SESSION['wf_ponto_feedback'] = array('user_id' => $userId, 'feedback' => $feedback);
     header('Location: ' . wf_home_url($returnPath), true, 303);
     exit;
+}
+
+function wf_home_ponto_sync_rewards(PDO $db, int $userId): void
+{
+    try {
+        wf_ponto_xp_sync($db, $userId);
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        error_log('Ponto: XP pendente de sincronização.');
+    }
 }
 
 function wf_home_ponto_context(array $identity, string $userLabel, bool $showPage, string $action): array
@@ -201,6 +225,9 @@ function wf_home_ponto_context(array $identity, string $userLabel, bool $showPag
         $admin = array('users' => $options, 'selected_user_id' => $selectedUserId, 'own_user_id' => $userId);
     }
 
+    if ($db && $feedback === null) {
+        wf_home_ponto_sync_rewards($db, $selectedUserId);
+    }
     $reference = $showPage ? wf_home_ponto_month($_GET['mes'] ?? null) : null;
     if ($showPage && isset($_GET['mes']) && $reference === null) {
         http_response_code(400);

@@ -78,8 +78,7 @@ rows=(
   "Cashback|site/cashback;apps/cashback|Node.js + TypeScript + Express + Postgres + core auth|sem dependencia MySQL no app; rollback por restauracao|Postgres puro + core auth/auditoria|moderno"
   "Miauby interno|site/miauw;apps/miauby|PHP + Node agent sombra + servico/migrador Postgres sombra + core auth|miauw_* oficial em MySQL; copia sanitizada em Postgres sombra com paridade interna|apps/miauby + Postgres wimifarma_miauby com fallback miauw|7"
   "Miauby WhatsApp|apps/miauw-whatsapp|Node.js + TypeScript + Postgres|sem MySQL operacional|manter/evoluir|moderno"
-  "Home publica|site/home.php|PHP desacoplado|sem banco direto|manter ou trocar depois|baixo"
-  "WordPress|site/wp-config.php|WordPress + PHP + MySQL|dependencia natural do WP|substituir/desacoplar|ultimo"
+  "Home publica|site/home.php|PHP + PostgreSQL core|MySQL interno|preservar SSO e Ponto|baixo"
 )
 
 printf '%-17s | %-42s | %-35s | %-43s | %-8s | %-5s | %-5s\n' \
@@ -104,5 +103,4 @@ Proximos passos recomendados:
 - Validar Usuarios em /usuarios/ com health, login admin, vinculo XP e auditoria; depois aplicar permissoes modulo por modulo.
 - Validar Cashback em /cashback/ com health, login, saldos, CSV, mensagens e autoteste apos remocao do caminho mysql2.
 - Depois observar readiness/context da API interna do Miauby e so entao criar alias/fallback antes de renomear runtime.
-- Tratar WordPress como excecao isolada ou substituir o site publico depois.
 EOF

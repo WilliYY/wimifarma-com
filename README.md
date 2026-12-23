@@ -1,6 +1,6 @@
 ﻿# Wimifarma
 
-Projeto interno da Wimifarma migrado do HostGator para VPS Ubuntu/Oracle, com WordPress, modulos internos legados em PHP e modulos modernos em Node.js/TypeScript/Postgres rodando via Docker.
+Projeto interno da Wimifarma em Docker no VPS Ubuntu/Oracle. A Home e o Ponto usam PHP e PostgreSQL. Os serviços em Node.js e TypeScript usam PostgreSQL por módulo. O MySQL permanece para as funções internas que ainda o utilizam.
 
 Estado base desta documentacao: 2026-05-10.
 
@@ -12,7 +12,7 @@ Desde 2026-11-17, a Cotacao protege texto/foco durante atualizacoes, preserva ra
 
 O sistema centraliza a presenca web e ferramentas internas da Wimifarma:
 
-- site WordPress principal em `site/`;
+- Home e Ponto em `site/`, com recursos visuais em `site/assets/`
 - Cashback para clientes, compras, creditos e resgates;
 - Codigos para atalhos de itens com comissao diferente, com codigo, EAN e preco editaveis;
 - Cotacao para controle de itens, fornecedores, precos e status de compras;
@@ -54,7 +54,7 @@ Direcao futura registrada em 2026-05-30: o usuario quer usar Next.js e Prisma em
 - Docker Compose sobe `wimifarma-com-web`, `wimifarma-com-db`, `wimifarma-core-db`, `wimifarma-core-migrator`, `wimifarma-cashback-app`, `wimifarma-cashback-db`, `wimifarma-cotacao-app`, `wimifarma-cotacao-db`, `wimifarma-cotacao-redis`, `wimifarma-gestao-app`, `wimifarma-pedidos-app`, `wimifarma-tarefa-app`, `wimifarma-gestao-db`, `wimifarma-tarefa-db`, `wimifarma-xp-app`, `wimifarma-xp-db`, `wimifarma-codigos-app`, `wimifarma-codigos-db`, `wimifarma-financeiro-app`, `wimifarma-financeiro-db`, `wimifarma-notas-app`, `wimifarma-notas-db`, `wimifarma-entrega-app`, `wimifarma-entrega-db`, `wimifarma-usuarios-app`, `wimifarma-login-senha-app`, `wimifarma-login-senha-db`, `wimifarma-miauw-agent`, `wimifarma-miauw-whatsapp`, `wimifarma-miauw-whatsapp-db`, `wimifarma-miauby-db`, `wimifarma-miauby-migrator` e `wimifarma-miauby-app`.
 - Banco local importado do HostGator no volume ignorado `mysql/`.
 - `wimifarma_app` contem tabelas `wf_*`, `cotacao_*`, `financeiro_*`, legados `gestao_*` e `miauw_*`.
-- `wimifarma_wp` contem WordPress com prefixo `wptl_`.
+- O WordPress foi retirado em 23/12/2026. O banco histórico não é provisionado em novas instalações. Veja [implantação](docs/09-deploy-e-ambiente.md).
 - O core compartilhado de autenticacao fica em Postgres `wimifarma_core`: `apps/core-auth` sincroniza `wf_users` para `core_users`, preservando id legado, hash, role e status. `apps/usuarios` usa esse mesmo core para criar logins novos, permissoes por modulo, vinculo com XP, vinculo seguro com allowlist do Miauby WhatsApp, cofre administrativo cifrado para senhas redefinidas pelo ADM e auditoria central. Cotacao, Gestao, Pedidos, Tarefa, Codigos, Cashback, XP, Financeiro e Usuarios usam esse core como login unico, sem dependencia MySQL; quando o operador ja passou pela home, eles podem aceitar o cookie assinado `WFHOME_SSO` apenas para criar uma sessao propria apos revalidar o usuario ativo e as permissoes no core.
 - O modulo `Login / Senha` fica em `apps/login-senha`, publicado em `/login-senha/` por proxy Apache para `wimifarma-login-senha-app:3950`, com Postgres dedicado `wimifarma_login_senha`, sessao `WFLOGINSENHA`, permissao `login_senha` no core, senhas cifradas por AES-256-GCM e auditoria local/central. O cofre comum exige permissao explicita para usuario comum; o card separado `Login / Senha ADM` foi removido da Home em 2026-06-05, e o escopo administrativo foi reaproveitado como aba `Contas` no topo do proprio modulo, visivel apenas para `adm`, role `admin` ou role `gerente`. A auditoria de eventos recentes fica recolhida por padrao na tela para ocupar menos espaco, mas continua gravando os eventos normalmente. Arquivar um acesso tira da lista principal e envia para `Historico de senhas`; nesse historico, `Excluir` ou `Limpar historico` remove apenas acessos ja arquivados do cofre, preservando auditoria sem valor de senha. Desde 2026-06-08, a tela usa layout visual mais compacto e polido, com formulario destacado, tabela em linhas-card densas, editor expandido mais claro e responsividade ajustada, preservando CSRF, POSTs, reorder, reveal/copy, criptografia, arquivamento e auditoria. Desde 2026-07-29, o cadastro tipa explicitamente o `scope` no SQL para que `Salvar acesso` funcione de forma consistente no Postgres sem alterar criptografia, ordem ou auditoria.
 - Desde 2026-10-29, `/login-senha/` organiza os acessos por categoria persistida, com `Distribuidor` primeiro e nomes em ordem alfabetica pt-BR dentro de cada grupo. O cadastro e a edicao permitem escolher a categoria; a classificacao inicial dos nomes conhecidos ocorre somente quando `category` esta nula. Busca por nome/login e filtro de categoria funcionam juntos, sem pesquisar senhas. O layout usa textos maiores, mais largura no desktop e cards no mobile. A ordem manual foi substituida por A-Z, preservando `sort_order` historico; o endpoint antigo de reorder responde 410 depois dos controles de sessao/CSRF. Somente o login exato `adm` pode excluir ou arquivar, inclusive por POST direto e na aba Contas. `Excluir` na lista arquiva o registro; a remocao definitiva continua no historico, tambem restrita a `adm`, preservando auditoria. Somente `Editar` abre o painel. As senhas continuam carregadas pelo `reveal` auditado com CSRF, sem segredo no HTML inicial; ocultacao manual, copia auditada, criptografia e isolamento dos cofres permanecem. Consulte `docs/39-login-senha-categorias.md`.
@@ -111,15 +111,12 @@ Direcao futura registrada em 2026-05-30: o usuario quer usar Next.js e Prisma em
 - Em 2026-06-03, o botao flutuante do widget Miauby foi compactado novamente para nao ocupar tanto canto de tela, mantendo o avatar interno proporcional, sem alterar chat, audio, sessao ou backend.
 - Em 2026-06-03, a Home autenticada informa ao widget global o nome exibido do usuario logado, vindo de `core_users.display_name` quando disponivel, para mostrar falas curtas perto do botao flutuante do Miauby apenas na Home. O controle fica em `sessionStorage` por usuario/sessao, a primeira fala aparece apos 10 segundos e cada balao fica visivel por 10 segundos antes da proxima fala, usando primeiro nome quando o nome exibido e longo, pausando por alguns minutos quando a pessoa interage com o widget; em 2026-06-10 o cache-bust do widget passou para `20260610-miauby-video`. As falas ficam separadas em categorias `greetings` e `jokes`; piadas sao interacoes leves da Home e nao entram em confirmacao critica, erro de sistema, alerta operacional ou comando. Nao houve mudanca em login, SSO, chat, audio, permissao ou backend do Miauby.
 - Em 2026-06-02, a aba/badge/lista de alertas do widget global do Miauby foi pausada por enquanto, e chamadas do widget nao disparam varredura do guardiao. O chat, audio, sessao e backend de diagnostico continuam preservados; alertas operacionais seguem consultaveis pelo Guardiao da tela Miauby/diagnostico, sem aparecer como coisa pendente no widget dos modulos.
-- WordPress respondeu HTTP 200 localmente, mas ficou lento no Docker Desktop Windows com plugins restaurados.
 - DNS GoDaddy e Nginx Proxy Manager estavam em configuracao para `wimifarma.com`.
-- Cache de pagina WordPress/SpeedyCache esta opt-in durante a migracao para evitar HTML publico antigo com assets `http://`.
-- A rota publica `/` e servida por `site/home.php`, uma home independente do bootstrap do WordPress. Antes dos cards, ela mostra um login inicial com sessao propria `WFHOME`, credencial temporaria padrao `adm`/`adm`, CSRF, a mesma logo SVG animada da home autenticada, texto `Apenas funcionarios`, anel animado, estrelas cadentes leves apenas no topo ciano e footer liquido com variacao cromatica lenta e bolhas integradas ao bloco, atendimento, botao do WhatsApp com icone solido e alinhamento central em telas estreitas, sem a lista antiga de modulos. Em 2026-05-30 e 2026-05-31, o footer do login foi reduzido por espacamento/altura sem alterar a animacao das bolhas, os tres arcos do anel foram ampliados novamente de forma leve em telas com espaco sem alterar o formulario, os textos do footer foram alinhados em colunas com limites de largura para leitura mais regular e o happy cat passou a zanzar tambem nessa tela. Em 2026-06-01, o login ganhou um card de video MP4 em loop (`assets/video/login-redirecionado.mp4`) com borda arredondada e link para `https://wimifarma.com.br`, preservando o formulario e o fluxo de autenticacao; no desktop ele fica ao lado do anel, e em telas estreitas aparece em versao compacta abaixo do formulario. Ainda em 2026-06-01, a troca multicolorida pesada e os circulos decorativos internos do footer foram desativados para evitar piscada/repaint no Chrome; a animacao liquida original foi restaurada com 128 bolhas e filtro SVG, mantendo `contain: layout` para preservar o visual sem recortar o efeito, e a variacao de cores voltou como ciclo lento de `background-color` aplicado ao bloco e as bolhas, sem mexer na geometria do efeito. Ainda em 2026-06-01, o topo do login passou a usar 28 estrelas cadentes aleatorias em CSS, sem fundo preto, atravessando a largura da area superior atras do formulario/video e reduzida em telas pequenas. Em 2026-06-01 e 2026-06-02, o footer do login ganhou contador anonimo por cookies `WFHOME_VISITOR` e `WFHOME_VISIT`, mostrando visitantes unicos e visitas registradas por janela de 30 minutos para nao contar redirecionamentos de login/logout como novos acessos, gravando apenas totais em `site/wp-content/uploads/wimifarma-runtime/home-counter.json` protegido por `.htaccess` gerado; a primeira visualizacao humana tambem inicializa visitante quando o arquivo estava zerado e o navegador ja tinha cookie. Em 2026-06-02, as informacoes do footer foram reagrupadas em marca, bloco de navegacao/atendimento e contador, com menos altura e sem alterar a animacao liquida. Ainda em 2026-06-02, o login foi ajustado para celulares e tablet pequeno com `100dvh`/safe-area, campos e botao com altura de toque, onda liquida afastada do formulario, card externo compacto abaixo do login e elementos flutuantes ocultos em celular, sem alterar autenticacao, CSRF, sessao, SSO ou desktop. A home autenticada emite `WFHOME_SSO` assinado quando `WIMIFARMA_HOME_SSO_SECRET` ou `WP_AUTH_KEY` esta forte; os modulos usam isso para pular a redigitacao de senha, mantendo sessao propria e permissao por modulo. Desde 2026-05-31, qualquer acesso direto sem sessao nem `WFHOME_SSO` a paginas protegidas ou telas antigas de login dos modulos volta para `/`, centralizando a entrada nessa home/login. Apos entrar, a home mostra fundo visual em video em tela inteira preservando as cores originais sem overlay branco de clareamento, logo animada propria sem fundo, GIFs decorativos com movimento igual aos logins e cards inferiores de acesso aos modulos.
+- A raiz abre `site/home.php`. No [Ponto](docs/40-ponto.md), novas entradas e saídas rendem 200 XP por batida. Somente o mestre `adm` pode retirar ou corrigir registros.
 - Desde 2026-06-06, o modal `Trocar usuario` destaca o usuario atual com cor propria, faixa lateral e badge `Atual`, sem mudar o fluxo de senha nem a renovacao de `WFHOME`/`WFHOME_SSO`. O perfil institucional `role=farmacia` nao aparece nessa troca e nao autentica como operador da Home, mantendo-se apenas como canal oficial do WhatsApp. Desde 2026-06-08, o modal tambem mostra o botao `Sair`, usando a rota existente `/?sair=1` para encerrar a sessao central e limpar cookies dos modulos.
 - Em 2026-06-03, a animacao liquida do footer da tela de login foi suavizada: as bolhas passaram a usar movimento por `transform` com ciclos mais longos, deriva lateral e uma crista liquida continua, enquanto a variacao cromatica ficou centralizada em `--footer-background` herdado pelos blobs para reduzir repaint repetido no Chrome. Login, CSRF, sessao, SSO, layout desktop/mobile e contador anonimo nao foram alterados.
 - A logo oficial foi atualizada em 2026-05-21 como SVG horizontal e esta sincronizada nos assets compartilhados de Cashback/Codigos/Gestao/Pedidos, Financeiro, Tarefa, Miauw e Cotacao V2. A home publica usa uma variacao animada propria em `logo-wimifarma-home-animated.svg`, sem trocar os SVGs oficiais dos modulos internos.
 - Desde 2026-06-09, a Home usa `logo-wimifarma-home-animated.svg` como variacao animada em loop, sem fundo, aplicada no login central, no rodape do login e no header autenticado. A animacao enviada pelo usuario foi preservada e corrigida com filtro SVG interno para transformar os PNGs recortados de preto para branco e remover o fundo branco como transparencia, mantendo preload `image/svg+xml`, prioridade/cache-bust em `site/home.php`, proporcao `1024/400` e sem `mix-blend-mode`. Ainda em 2026-06-09, o SVG foi otimizado sem recompressao: o PNG interno repetido passou a existir uma vez em `logo-raster-source`, reaproveitado por `<use>` nos mesmos recortes para reduzir peso sem mudar detalhes, qualidade ou loop.
-- Desde 2026-07-15, o tema WordPress `wimifarma-cashback-theme` inclui a vitrine publica `Melhor oferta`, com shortcode `[wimifarma_melhor_oferta]`, 15 cards em grade 5x3 no desktop e posicionamento automatico na home WordPress entre o bloco de video/hero e o banner quando o conteudo da pagina vier do banco.
 - Em 2026-05-21, Home, Cashback, Codigos, Cotacao, Financeiro, Gestao, Pedidos, Tarefa e Miauw foram validados com navegador local e checks publicos: as telas de login e as telas internas autenticadas carregam a logo nova. O `/wp-login.php` permanece com o cabecalho padrao do WordPress, separado dos logins internos.
 - O card de Tarefas consulta `/tarefa/badge.php` e exibe contador vermelho de tarefas abertas quando houver pendencias.
 - A home publica mostra no maximo cinco cards por linha no desktop, na ordem `Cashback`, `Cotacao`, `Pedidos`, `Financeiro`, `Bloco de notas/lembretes`, `Tarefas`, `Codigos`, `XP`, `Gestao`, `Miauby`, `Miauby Whatsapp`, `Login / Senha` e `Usuarios`; `Usuarios` fica por ultimo quando todos estiverem visiveis. O card `Miauby` usa a rota canonica `/miauby/` e o card `Miauby Whatsapp` usa `/miauby/whatsapp/`, mantendo `/miauw/*` como compatibilidade. `Pedidos` mostra badge com o total ainda em `Aguardando chegada`, o card `XP` usa moldura propria como borda/cantos por `border-image`, sem cortar a arte nem cobrir o texto, enquanto os demais cards seguem em grade compacta. Quando a home tem `WFHOME_SSO` valido ou o navegador tem sessao ativa no XP/Usuarios, e o login esta vinculado em `core_user_xp_links`, a home mostra no desktop um mini-card do XP acima da grade, lendo os totais atuais de `xp_sales` e atualizando por polling curto; a grade ajusta colunas conforme a quantidade de cards visiveis pelo filtro de permissoes. No mobile os cards ficam em duas colunas para caber mais acessos por tela.
@@ -255,8 +252,8 @@ Pontos ainda pendentes ficam registrados em `docs/06-pendencias.md`.
 
 - PHP 8.3 com Apache
 - MySQL 8.0
-- WordPress na raiz publica `site/`
-- Modulos internos PHP remanescentes para Miauby e WordPress/tema; os modulos de operacao principais estao sendo cortados para Node.js/TypeScript/Postgres por dominio.
+- Home e Ponto em PHP/Apache
+- Miauby usa PHP e serviços internos. Os módulos operacionais usam Node.js, TypeScript e PostgreSQL.
 - Docker Compose
 - Nginx Proxy Manager no VPS para publicar dominios
 - OpenAI API usada pelo Miauby
@@ -357,7 +354,7 @@ docker compose logs --tail=80 wimifarma-pedidos-app
 docker compose logs --tail=80 wimifarma-tarefa-app
 docker compose logs --tail=80 wimifarma-miauw-agent
 docker compose logs --tail=80 wimifarma-miauw-whatsapp
-docker exec wimifarma-com-web php -l /var/www/html/wp-config.php
+docker exec -u www-data wimifarma-com-web php -l /var/www/html/home.php
 docker exec wimifarma-com-web php /var/www/html/miauw/miauw-evals.php
 powershell -ExecutionPolicy Bypass -File scripts/check-secrets.ps1
 cd apps/miauw-agent; npm.cmd run check:persona; cd ../..
@@ -415,7 +412,7 @@ Mais comandos ficam em `docs/05-comandos.md`.
 |-- docs/
 |-- mysql/                  # volume local ignorado pelo Git
 |-- site/
-|   |-- home.php              # home publica estavel, fora do bootstrap WordPress
+|   |-- home.php              # Home e autenticação
 |   |-- cashback/             # legado/assets; rota oficial usa apps/cashback por proxy
 |   |-- codigos/              # legado/assets; rota oficial usa apps/codigos por proxy
 |   |-- financeiro/
@@ -423,10 +420,7 @@ Mais comandos ficam em `docs/05-comandos.md`.
 |   |-- miauw/
 |   |-- xp/                   # modulo XP dos atendentes, com fotos validadas e trilha de niveis
 |   |-- tarefa/               # legado PHP/assets historicos; rota oficial usa apps/tarefa por proxy
-|   |-- wp-admin/
-|   |-- wp-content/
-|   |-- wp-includes/
-|   `-- wp-config.php
+|   `-- assets/
 |-- .env.example
 |-- docker-compose.yml
 |-- AGENTS.md
@@ -443,19 +437,7 @@ MYSQL_PASSWORD
 WIMIFARMA_DB_HOST
 WIMIFARMA_DB_USER
 WIMIFARMA_DB_PASSWORD
-WIMIFARMA_WP_DB_NAME
 WIMIFARMA_APP_DB_NAME
-RSSSL_KEY
-WP_AUTH_KEY
-WP_SECURE_AUTH_KEY
-WP_LOGGED_IN_KEY
-WP_NONCE_KEY
-WP_AUTH_SALT
-WP_SECURE_AUTH_SALT
-WP_LOGGED_IN_SALT
-WP_NONCE_SALT
-WP_CACHE
-WIMIFARMA_PUBLIC_PAGE_CACHE
 CODIGOS_GROUP_DELETE_PASSWORD
 CODIGOS_POSTGRES_PASSWORD
 CODIGOS_SESSION_SECRET
@@ -630,10 +612,8 @@ Nao versionar:
 - `backups/`
 - dumps `.sql`
 - arquivos `.zip`
-- cache WordPress
-- `site/wp-content/endurance-page-cache/`
+- `site/.wimi-runtime/`
 - plugins premium `*-pro`
-- `site/wp-content/plugins/loginizer-security`
 - relatorios gerados em `site/miauw/relatorios/`
 - `tarefa-data/`
 - `cashback-data/`
@@ -728,7 +708,7 @@ Portas importantes:
 - tunel local do PuTTY usado em testes: `127.0.0.1:13002`
 - publico: `80/443` via Nginx Proxy Manager
 
-Nao misturar essas portas ao configurar proxy, DNS ou WordPress.
+Nao misturar essas portas ao configurar proxy ou DNS.
 
 ## Documentacao
 
