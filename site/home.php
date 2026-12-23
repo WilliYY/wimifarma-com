@@ -2409,7 +2409,7 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Wimifarma</title>
     <?php if ($homePonto !== null): ?>
-        <link rel="stylesheet" href="/ponto.css?v=6">
+        <link rel="stylesheet" href="/ponto.css?v=7">
         <script src="/ponto.js?v=6" type="module"></script>
     <?php endif; ?>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
@@ -3126,48 +3126,74 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             position: relative;
             flex: 1 1 calc(20% - 14px);
             min-width: 0;
-            min-height: 144px;
+            min-height: 158px;
             display: grid;
             grid-template-rows: auto minmax(2.4em, 1fr) auto;
-            gap: 10px;
+            gap: 12px;
             overflow: hidden;
-            padding: 17px 17px 15px;
+            padding: 18px 20px 15px;
             border: 1px solid rgba(203, 213, 225, 0.84);
-            border-radius: 14px;
+            border-radius: 18px;
             background:
-                linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.94)),
-                rgba(255, 255, 255, 0.94);
+                linear-gradient(135deg, #ffffff 38%, var(--card-accent-soft)), #ffffff;
             color: #0f172a;
             text-decoration: none;
-            box-shadow: 0 14px 30px rgba(15, 23, 42, 0.07);
+            box-shadow: inset 0 1px 0 #ffffff, 0 5px 10px rgba(15, 23, 42, 0.04), 0 16px 32px rgba(15, 23, 42, 0.08);
             isolation: isolate;
-            transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease, background 160ms ease;
+            transition: transform 220ms cubic-bezier(.2,.7,.2,1), box-shadow 220ms ease, border-color 220ms ease;
+        }
+
+        .wf-card::before {
+            content: "";
+            position: absolute;
+            inset: 18px auto 18px 0;
+            width: 3px;
+            border-radius: 0 4px 4px 0;
+            background: var(--card-accent);
+            opacity: .65;
+            transition: opacity 220ms ease;
         }
 
         .wf-card:hover,
         .wf-card:focus-visible {
-            transform: translateY(-3px);
+            transform: translateY(-4px);
             border-color: var(--card-accent);
-            background:
-                linear-gradient(180deg, rgba(255, 255, 255, 1), rgba(248, 250, 252, 0.98)),
-                var(--card-accent-soft);
-            box-shadow: 0 20px 42px rgba(15, 23, 42, 0.11);
-            outline: 0;
+            box-shadow: 0 8px 16px rgba(15, 23, 42, 0.08), 0 22px 38px rgba(15, 23, 42, 0.15);
+        }
+
+        .wf-card:focus-visible {
+            outline: 3px solid var(--card-accent);
+            outline-offset: 4px;
+        }
+
+        .wf-card:active {
+            transform: translateY(-1px);
+        }
+
+        .wf-card:is(:hover, :focus-visible)::before {
+            opacity: 1;
         }
 
         .wf-card-mark {
-            width: 42px;
-            height: 9px;
-            border-radius: 999px;
-            background: var(--card-accent);
-            box-shadow: 0 8px 18px var(--card-accent-soft);
-            transition: width 160ms ease, transform 160ms ease;
+            width: 38px;
+            height: 38px;
+            display: grid;
+            place-items: center;
+            border: 1px solid var(--card-accent-soft);
+            border-radius: 11px;
+            color: var(--card-accent);
+            background: var(--card-accent-soft);
+            transition: transform 220ms ease, background 220ms ease;
+        }
+
+        .wf-card-mark svg {
+            width: 22px;
+            height: 22px;
         }
 
         .wf-card:hover .wf-card-mark,
         .wf-card:focus-visible .wf-card-mark {
-            width: 54px;
-            transform: translateX(2px);
+            transform: translateY(-1px) rotate(-5deg);
         }
 
         .wf-card[data-accent="blue"] {
@@ -3176,12 +3202,12 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
         }
 
         .wf-card[data-accent="green"] {
-            --card-accent: #16a34a;
+            --card-accent: #15803d;
             --card-accent-soft: rgba(22, 163, 74, 0.13);
         }
 
         .wf-card[data-accent="amber"] {
-            --card-accent: #d97706;
+            --card-accent: #a45108;
             --card-accent-soft: rgba(217, 119, 6, 0.15);
         }
 
@@ -3206,48 +3232,65 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
         }
 
         .wf-card[data-accent="gold"] {
-            --card-accent: #f59e0b;
+            --card-accent: #94600b;
             --card-accent-soft: rgba(245, 158, 11, 0.16);
         }
 
         .wf-card.is-xp-card {
             border-color: #e9b449;
             background: linear-gradient(135deg, #fffdf6, #fff3cb);
-            box-shadow: inset 0 0 0 3px #fffbeb, inset 0 0 0 4px #efc55e, 0 12px 24px #72410c1a;
+            box-shadow: inset 0 0 0 3px #fffbeb, 0 12px 24px #72410c1a;
         }
 
         .wf-card h2 {
             margin: 0;
             color: #0f172a;
             font-size: clamp(1.12rem, 1.38vw, 1.35rem);
-            line-height: 1.16;
-            letter-spacing: 0;
+            line-height: 1.18;
+            letter-spacing: -.025em;
             overflow-wrap: anywhere;
         }
 
         .wf-card b {
             width: 100%;
-            min-height: 32px;
+            min-height: 26px;
             display: inline-flex;
             align-items: center;
             justify-content: space-between;
-            border: 1px solid var(--card-accent-soft);
-            border-radius: 8px;
-            padding: 0 10px;
-            background: var(--card-accent-soft);
-            color: #0f172a;
-            font-size: 0.82rem;
-            font-weight: 950;
+            border-top: 1px solid var(--card-accent-soft);
+            padding-top: 8px;
+            color: var(--card-accent);
+            font-size: 0.78rem;
+            font-weight: 750;
             line-height: 1;
-            box-shadow: 0 10px 22px rgba(15, 23, 42, 0.05);
-            transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+            transition: border-color 220ms ease;
         }
 
         .wf-card:hover b,
         .wf-card:focus-visible b {
             border-color: var(--card-accent);
-            background: var(--card-accent);
-            color: #ffffff;
+        }
+
+        .wf-card b span {
+            font-size: 1.15rem;
+            transition: transform 220ms ease;
+        }
+
+        .wf-card:is(:hover, :focus-visible) b span {
+            transform: translate(2px, -2px);
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            .wf-card { animation: wf-card-enter 420ms ease backwards; }
+            .wf-card:nth-child(5n + 2) { animation-delay: 35ms; }
+            .wf-card:nth-child(5n + 3) { animation-delay: 70ms; }
+            .wf-card:nth-child(5n + 4) { animation-delay: 105ms; }
+            .wf-card:nth-child(5n + 5) { animation-delay: 140ms; }
+        }
+
+        @keyframes wf-card-enter {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
         }
 
         .wf-card-badge {
@@ -3291,7 +3334,7 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             .wf-brand { width: clamp(205px, 30vh, 280px); }
             .wf-main { padding: 8px 0 52px; }
             .wf-access, .wf-modules { gap: 12px; }
-            .wf-card { min-height: 128px; padding: 12px 16px; gap: 8px; }
+            .wf-card { min-height: 144px; padding: 13px 17px; gap: 8px; }
         }
 
         @media (max-width: 1040px) {
@@ -3421,7 +3464,7 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
 
             .wf-card {
                 flex-basis: calc(50% - 10px);
-                min-height: 122px;
+                min-height: 142px;
                 gap: 8px;
                 padding: 12px 11px;
                 box-shadow: 0 12px 24px rgba(15, 23, 42, 0.05);
@@ -3434,8 +3477,11 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
 
             .wf-card-mark {
                 width: 32px;
-                height: 7px;
+                height: 32px;
+                border-radius: 9px;
             }
+
+            .wf-card-mark svg { width: 20px; height: 20px; }
 
             .wf-card h2 {
                 font-size: clamp(0.98rem, 5.5vw, 1.16rem);
@@ -3444,8 +3490,8 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             }
 
             .wf-card b {
-                min-height: 29px;
-                padding: 0 10px;
+                min-height: 25px;
+                padding: 7px 0 0;
                 font-size: 0.74rem;
             }
 
@@ -3474,6 +3520,7 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
 
         @media (prefers-reduced-motion: reduce) {
             .wf-runners, .wf-backdrop video { display: none; }
+            .wf-card, .wf-card-mark, .wf-card b span { transform: none !important; }
             *,
             *::before,
             *::after {
@@ -3618,9 +3665,26 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                     if (!empty($module['home_class'])) {
                         $cardClasses[] = (string) $module['home_class'];
                     }
+                    $cardIcon = match ($module['module_key']) {
+                        'cashback' => 'M20 7H4v13h16V7ZM4 7V4h13v3M16 12h4v4h-4v-4Z',
+                        'cotacao' => 'M9 5H5v16h14V5h-4M9 3h6v4H9V3Zm0 9h6m-6 4h6',
+                        'pedidos' => 'm3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4M12 11v10M7.5 5l9 4',
+                        'financeiro' => 'M12 3v18m5-14H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6',
+                        'entrega' => 'M3 5h11v12H3V5Zm11 5h4l3 4v3h-7M5 17a2 2 0 1 0 4 0m7 0a2 2 0 1 0 4 0',
+                        'comissao' => 'M4 3h9l8 8-10 10-8-8V3Zm4 5h.01M10 15l5-5',
+                        'notas' => 'M14 3H5v18h14V8l-5-5Zm0 0v5h5M8 12h8m-8 4h6',
+                        'tarefa' => 'm3 6 2 2 3-4m3 2h10M3 13l2 2 3-4m3 2h10M3 20l2 2 3-4m3 2h10',
+                        'codigos' => 'M3 4v16M7 4v16M10 4v12m4-12v16M17 4v12m4-12v16M9 20h2m6 0h1',
+                        'xp' => 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z',
+                        'gestao' => 'M4 20h16M6 16v-5m6 5V4m6 12V8',
+                        'miauw' => 'M8 4h8v4l4 3v9H4v-9l4-3V4Zm0 0V2m8 2V2M8 13h.01M16 13h.01M9 17h6',
+                        'miauw_whatsapp' => 'M21 11.5a9 9 0 0 1-13.5 7.8L3 21l1.7-4.5A9 9 0 1 1 21 11.5ZM8 9h8m-8 4h5',
+                        'login_senha' => 'M5 10h14v11H5V10Zm3 0V6a4 4 0 0 1 8 0v4m-4 5v2',
+                        'usuarios' => 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm7 0a4 4 0 0 1 0 8m6 10v-2a4 4 0 0 0-3-3.9',
+                    };
                     ?>
                     <a class="<?php echo wf_home_e(implode(' ', $cardClasses)); ?>" href="<?php echo wf_home_e(wf_home_url($module['href'])); ?>" data-accent="<?php echo wf_home_e($module['accent']); ?>" data-module-card="<?php echo wf_home_e((string) ($module['module_key'] ?? '')); ?>">
-                        <i class="wf-card-mark" aria-hidden="true"></i>
+                        <span class="wf-card-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="<?php echo $cardIcon; ?>"/></svg></span>
                         <?php if (!empty($module['task_badge'])): ?>
                             <em class="wf-card-badge" data-wf-task-badge hidden aria-label="Tarefas abertas"></em>
                         <?php endif; ?>

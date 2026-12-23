@@ -59,38 +59,38 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 6px 16px;
-    padding: 16px 20px;
-    background: linear-gradient(110deg, #fff, #eef7ff);
-    border-radius: 14px;
-    border: 1px solid #a4d6ff;
-    border-left: 6px solid var(--blue);
-    box-shadow: 0 6px 24px #0f294829;
+    gap: 10px 20px;
+    padding: 22px 24px;
+    background: linear-gradient(115deg, var(--paper) 30%, var(--pale));
+    border-radius: 18px;
+    border: 1px solid #afcdeb;
+    border-left: 5px solid var(--blue);
+    box-shadow: inset 0 1px 0 var(--paper), 0 8px 24px #0f29481a;
 }
 .wf-ponto-shortcut-heading { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.wf-ponto-shortcut h2 { display: flex; align-items: center; gap: 8px; font-size: 1.42rem; letter-spacing: -.04em; }
-.wf-ponto-shortcut h2 svg { color: var(--blue); }
-.wf-ponto-shortcut .wf-ponto-link { color: var(--blue); font-size: 1rem; font-weight: 650; text-underline-offset: 3px; }
+.wf-ponto-shortcut h2 { display: flex; align-items: center; gap: 10px; font-size: 1.5rem; letter-spacing: -.04em; }
+.wf-ponto-shortcut h2 svg { width: 25px; height: 25px; color: var(--blue); }
+.wf-ponto-shortcut .wf-ponto-link { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; color: var(--blue); font-size: .94rem; font-weight: 650; text-underline-offset: 4px; }
 .wf-ponto-shortcut .wf-ponto-form { grid-column: 2; grid-row: 1 / 3; }
-.wf-ponto-shortcut .wf-ponto-form button { min-height: 52px; font-size: 1.1rem; box-shadow: 0 4px 10px #105bc52b; }
+.wf-ponto-shortcut .wf-ponto-form button { min-height: 58px; padding-inline: 24px; border-radius: 12px; font-size: 1.12rem; box-shadow: 0 5px 12px #105bc52b; }
 .wf-ponto-shortcut .wf-ponto-feedback { grid-column: 1 / -1; grid-row: 4; }
-.wf-ponto-shortcut .wf-ponto-state { grid-row: 2; }
+.wf-ponto-shortcut .wf-ponto-state { grid-row: 2; font-size: .98rem; gap: 8px; }
 .wf-ponto-source, .wf-ponto-today-note { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .wf-ponto-source { color: var(--muted); font-size: .86rem; }
 .wf-ponto-trace, .wf-ponto-recent { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; }
 .wf-ponto-trace {
     grid-column: 1 / -1;
-    padding-top: 8px;
+    padding-top: 12px;
     border-top: 1px solid #cde1fa;
     text-decoration: none;
     color: #435976;
-    font-size: .88rem;
+    font-size: .92rem;
     font-variant-numeric: tabular-nums;
 }
 .wf-ponto-trace:hover strong { text-decoration: underline; text-underline-offset: 3px; }
-.wf-ponto-trace strong { color: var(--deep); font-size: 1rem; }
+.wf-ponto-trace strong { color: var(--deep); font-size: 1.08rem; }
 .wf-ponto-recent { margin-right: auto; gap: 5px; }
-.wf-ponto-recent :is(.is-in,.is-out) { padding: 2px 6px; font-weight: 650; border-radius: 6px; }
+.wf-ponto-recent :is(.is-in,.is-out) { padding: 4px 7px; font-weight: 650; border-radius: 7px; }
 .wf-ponto-recent .is-in { background: #d9f6eb; color: #056647; }
 .wf-ponto-recent .is-out { background: #ffedda; color: #8e4107; }
 .wf-ponto-today-note { color: #604010; border-radius: 8px; padding: 8px 12px; background: #fff2cb; white-space: pre-wrap; }
@@ -100,8 +100,8 @@
 .wf-ponto-shortcut .ponto-undo:not([open]) { position: absolute; grid-column: auto; top: 0; right: 0; }
 .wf-ponto-shortcut .ponto-undo summary {
     position: absolute;
-    right: 18px;
-    top: 23px;
+    right: 24px;
+    top: 31px;
     display: grid;
     place-items: center;
     list-style: none;
@@ -112,11 +112,16 @@
     color: #963243;
     border: 1px solid #e3a6af;
     background: #fff4f5;
+    border-radius: 10px;
 }
 .wf-ponto-shortcut .ponto-undo summary::-webkit-details-marker { display: none; }
 .wf-ponto-shortcut .ponto-undo summary:hover { background: #ffe4e8; }
 .wf-ponto-shortcut .ponto-undo form { border-top: 1px solid var(--line); }
 .wf-ponto-shortcut .ponto-text-button { cursor: pointer; background: none; border: 0; color: var(--blue); font: inherit; font-weight: 650; padding: 10px; }
+@media (prefers-reduced-motion: no-preference) {
+    .wf-ponto-shortcut .wf-ponto-form button { transition: background 180ms ease, box-shadow 180ms ease; }
+    .wf-ponto-shortcut .wf-ponto-form button:hover { box-shadow: 0 7px 18px #105bc53d; }
+}
 .wf-ponto-page {
     margin: 0;
     --accent: #1673dc;
@@ -489,7 +494,7 @@
 @media (max-width: 1020px) {
     .wf-ponto-shortcut { grid-template-columns: 1fr; }
     .wf-ponto-shortcut .wf-ponto-form, .wf-ponto-shortcut .wf-ponto-feedback, .wf-ponto-shortcut .wf-ponto-state { grid-area: auto; }
-    .wf-ponto-shortcut .wf-ponto-form button { width: 100%; min-height: 46px; }
+    .wf-ponto-shortcut .wf-ponto-form button { width: 100%; min-height: 52px; }
     .wf-ponto-shortcut:has(.ponto-undo) .wf-ponto-form { padding-right: 0; }
     .wf-ponto-shortcut:has(.ponto-undo) .wf-ponto-shortcut-heading { padding-right: 44px; }
     .wf-ponto-shortcut .ponto-undo summary { top: 12px; right: 12px; }

@@ -4,6 +4,8 @@ O atalho Ponto aparece ao lado do cartão do perfil na Home. O botão alterna en
 
 ## Calendário
 
+O botão de entrada e saída ocupa mais espaço na Home e usa a largura do cartão no celular. O atalho para abrir o calendário fica separado do botão de registrar a batida.
+
 Na Home, o resumo mostra até quatro batidas de hoje e os totais dos períodos encerrados no dia e na semana até hoje. Clique no resumo para abrir o detalhe de hoje. Os horários usam as mesmas cores do calendário. O asterisco identifica ajuste administrativo. O horário em aberto só entra na soma após a saída.
 
 Em **Ver meu ponto**, use as setas para mudar de mês, clique no nome do mês para escolher outro do mesmo ano ou use **Hoje** para voltar ao mês atual. A seleção preserva a pessoa consultada. Bater entrada ou saída registra a data e a hora atuais do servidor, mostra o horário registrado e mantém o mês em consulta. A página `/?ponto=1` aceita `mes=AAAA-MM` e reserva `usuario` ao login mestre.
