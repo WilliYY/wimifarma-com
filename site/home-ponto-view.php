@@ -30,6 +30,8 @@ function wf_ponto_icon(string $icon): void
         'in' => 'M13 4h5q2 0 2 2v12q0 2-2 2h-5M3 12h12m-5-5 5 5-5 5',
         'out' => 'M11 4H6Q4 4 4 6v12q0 2 2 2h5m-2-8h12m-5-5 5 5-5 5',
         'off' => 'M3 9h14v5q0 5-5 5H8q-5 0-5-5zM17 10h2a3 3 0 0 1 0 6h-2M7 3v2m5-2v2',
+        'edit' => 'M15 5l4 4M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15z',
+        'remove' => 'M6 6l12 12M18 6 6 18',
         'check' => 'm5 12 4 4L19 6',
     ];
     ?><svg class="ponto-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="<?php echo $paths[$icon]; ?>"/></svg><?php
@@ -220,10 +222,10 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
     ?>
     <dialog class="ponto-dialog" id="ponto-day" aria-labelledby="ponto-day-label">
         <header>
-            <div><span><?php echo wf_home_e($userLabel); ?></span><h2 id="ponto-day-label"></h2></div>
-            <button type="button" class="ponto-icon" data-close aria-label="Fechar">×</button>
+            <div class="ponto-day-person"><span><?php echo wf_home_e($userLabel); ?></span><h2 id="ponto-day-label"></h2></div>
+            <div class="ponto-day-stats"><span data-count></span><strong data-total></strong></div>
+            <button type="button" class="ponto-text-button" data-close>Fechar</button>
         </header>
-        <div class="ponto-dialog-total"><span data-count></span><strong data-total></strong></div>
         <p class="ponto-note-text" data-note hidden></p>
         <div data-marks></div>
         <?php if ($own): ?>
@@ -243,21 +245,25 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
         <template id="ponto-mark">
             <div class="ponto-record">
                 <div class="ponto-record-line">
-                    <span data-type></span><strong data-time></strong><span data-period></span>
+                    <span data-type></span>
+                    <strong data-time></strong>
+                    <span class="ponto-period" title="Duração do período"><?php wf_ponto_icon('clock'); ?><span data-period></span></span>
+                    <div class="ponto-record-details">
+                        <small data-origin></small>
+                        <small data-adjusted hidden>Corrigido pelo administrador</small>
+                    </div>
                     <?php if ($targetId !== null): ?>
                         <div class="ponto-record-actions">
-                            <button type="button" class="ponto-text-button" data-edit aria-expanded="false">Editar horário</button>
+                            <button type="button" class="ponto-text-button" data-edit aria-expanded="false"><?php wf_ponto_icon('edit'); ?><span>Editar</span></button>
                             <form method="post" action="/" class="ponto-remove">
                                 <?php wf_ponto_admin_fields('ponto_retirar', $targetId, $csrf, $month); ?>
                                 <input type="hidden" name="ponto_batida">
                                 <input type="hidden" name="ponto_expected_at">
-                                <button class="ponto-text-button ponto-danger">Ver retirada</button>
+                                <button type="submit" class="ponto-text-button ponto-danger" aria-label="Retirar batida"><?php wf_ponto_icon('remove'); ?></button>
                             </form>
                         </div>
                     <?php endif; ?>
                 </div>
-                <small data-origin></small>
-                <small data-adjusted hidden>Corrigido pelo administrador</small>
                 <?php if ($targetId !== null): ?>
                     <form method="post" action="/" class="ponto-edit" data-edit-form hidden>
                         <?php wf_ponto_admin_fields('ponto_ajustar', $targetId, $csrf, $month); ?>
@@ -273,12 +279,9 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
             <form method="post" action="/" class="ponto-add">
                 <?php wf_ponto_admin_fields('ponto_incluir', $targetId, $csrf, $month); ?>
                 <input type="hidden" name="ponto_dia">
-                <h3>Incluir batida</h3>
-                <p class="ponto-admin-hint">Informe um horário ou o período completo.</p>
-                <div class="ponto-add-times">
-                    <label>Entrada<input type="time" name="ponto_entrada"></label>
-                    <label>Saída<input type="time" name="ponto_saida"></label>
-                </div>
+                <p class="ponto-admin-hint">Informe a entrada, a saída ou ambas.</p>
+                <label>Entrada<input type="time" name="ponto_entrada"></label>
+                <label>Saída<input type="time" name="ponto_saida"></label>
                 <button class="wf-ponto-button">Incluir batida</button>
             </form>
             <form method="post" action="/" class="ponto-off-form">
@@ -308,7 +311,7 @@ function wf_ponto_review_dialog(array $review, string $csrf, string $month, stri
             <span><?php echo $isRemoval ? ($isEntry ? 'Retirar entrada' : 'Retirar saída') : ($isEntry ? 'Nova entrada' : 'Nova saída'); ?></span>
             <strong><?php echo $day->format('d/m/Y') . ' · ' . wf_home_e($isRemoval ? (new DateTimeImmutable($review['remove_at']))->format('H:i:s') : ($isEntry ? $review['entry'] : $review['exit'])); ?></strong>
         </div>
-        <?php if ($isRemoval): ?><p class="ponto-removal-warning">Esta batida será retirada do cálculo. O registro original permanece no histórico. A retirada cancela o XP desta batida, se concedido.</p><?php endif; ?>
+        <?php if ($isRemoval): ?><p class="ponto-removal-warning">A batida sai do cálculo e permanece no histórico. Se gerou XP, esse crédito será estornado.</p><?php endif; ?>
         <?php if ($review['changes']): ?><p>As próximas batidas mudam de tipo. Os horários continuam iguais.</p><?php endif; ?>
         <ul>
             <?php foreach ($review['changes'] as $change): ?>
@@ -353,8 +356,8 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Ponto · Wimifarma</title>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
-    <link rel="stylesheet" href="/ponto.css?v=9">
-    <script src="/ponto.js?v=7" type="module"></script>
+    <link rel="stylesheet" href="/ponto.css?v=10">
+    <script src="/ponto.js?v=8" type="module"></script>
 </head>
 <body class="wf-ponto-page" data-today="<?php echo $today->format('Y-m-d'); ?>">
     <header class="ponto-top">

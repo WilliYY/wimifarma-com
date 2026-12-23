@@ -26,7 +26,7 @@ Use o botão direito sobre uma data para abrir a edição da observação. No ce
 
 ## Batida acidental
 
-O colaborador pode consultar a batida e incluir uma observação no próprio dia. Somente o login mestre `adm` pode retirar uma batida. Abra o dia da pessoa, confira a entrada ou saída e escolha **Retirar**. A prévia mostra a batida e as mudanças de sequência antes da confirmação. Se outro ajuste acontecer nesse intervalo, abra o dia novamente.
+O colaborador pode consultar a batida e incluir uma observação no próprio dia. Somente o login mestre `adm` pode retirar uma batida. Abra o dia da pessoa e clique no **× vermelho** ao lado do horário. Confira a pessoa, a data, o horário e as possíveis mudanças de sequência. A retirada só acontece ao escolher **Confirmar retirada**. **Cancelar** mantém os registros. Se outro ajuste acontecer nesse intervalo, abra o dia novamente.
 
 ## XP por batida
 
@@ -38,7 +38,7 @@ O core enfileira a recompensa na mesma transação da batida em `core_ponto_xp_o
 
 Cada pessoa consulta e bate o próprio ponto. Apenas o login mestre exato `adm` pode selecionar outra conta individual ativa e usar as ações abaixo. O perfil `admin` por si só não dá essa permissão.
 
-- **Ajustar** altera o horário de uma batida existente sem ultrapassar as batidas vizinhas.
+- **Editar** (lápis) altera o horário de uma batida existente sem ultrapassar as batidas vizinhas. A janela mantém a pessoa, a data, a quantidade de batidas e o total do dia visíveis ao rolar a lista.
 - **Incluir batida** aceita a entrada, a saída ou um período completo. Para preencher uma jornada inteira esquecida, informe os dois horários juntos. Se uma batida avulsa inverter entradas e saídas posteriores, confira a lista de mudanças e confirme ou cancele. A confirmação perde validade se o histórico mudar.
 - **Marcar folga** fica disponível em dias sem batidas nem horas trabalhadas, inclusive datas futuras. **Remover folga** libera a data para correções manuais. Uma batida real continua permitida em dia de folga e o histórico conserva ambos os registros.
 

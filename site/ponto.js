@@ -18,9 +18,9 @@ function renderMark(mark) {
     const type = row.querySelector('[data-type]');
     type.textContent = mark.type;
     type.className = mark.type === 'Entrada' ? 'clock-in' : 'clock-out';
-    row.querySelector('[data-time]').textContent = mark.at.slice(11, 19);
+    const time = mark.at.slice(11, 19);
+    row.querySelector('[data-time]').textContent = time;
     row.querySelector('[data-period]').textContent = mark.duration;
-    row.querySelector('[data-period]').title = 'Duração deste período';
     row.querySelector('[data-origin]').textContent = mark.origin;
     row.querySelector('[data-adjusted]').hidden = !mark.adjusted;
     const edit = row.querySelector('[data-edit]');
@@ -29,17 +29,23 @@ function renderMark(mark) {
         const remove = row.querySelector('.ponto-remove');
         remove.elements.ponto_batida.value = mark.id;
         remove.elements.ponto_expected_at.value = mark.at;
-        remove.querySelector('button').setAttribute('aria-label', 'Ver retirada da ' + mark.type.toLowerCase() + ' das ' + mark.at.slice(11, 19));
-        remove.querySelector('button').textContent = 'Ver retirada';
+        const description = mark.type.toLowerCase() + ' das ' + time;
+        const removeButton = remove.querySelector('button');
+        removeButton.title = 'Retirar ' + description + ' · Conferir antes de confirmar';
+        removeButton.setAttribute('aria-label', 'Retirar ' + description);
+        edit.setAttribute('aria-label', 'Editar ' + description);
         form.elements.ponto_batida.value = mark.id;
         form.elements.ponto_expected_at.value = mark.at;
         form.elements.ponto_novo_horario.value = mark.at.slice(0, 19);
         edit.addEventListener('click', () => {
             form.hidden = !form.hidden;
             edit.setAttribute('aria-expanded', String(!form.hidden));
-            edit.textContent = form.hidden ? 'Editar horário' : 'Cancelar edição';
-            if (!form.hidden) form.elements.ponto_novo_horario.focus();
-            else {
+            edit.querySelector('span').textContent = form.hidden ? 'Editar' : 'Cancelar';
+            edit.setAttribute('aria-label', (form.hidden ? 'Editar ' : 'Cancelar edição da ') + description);
+            if (!form.hidden) {
+                form.elements.ponto_novo_horario.focus();
+                form.scrollIntoView({ block: 'nearest' });
+            } else {
                 form.elements.ponto_novo_horario.value = mark.at.slice(0, 19);
                 form.closest('.ponto-record').querySelector('.wf-ponto-feedback')?.remove();
             }
