@@ -7,6 +7,17 @@ if (person) {
 }
 
 const dialog = document.getElementById('ponto-day');
+const undo = document.querySelector('.ponto-undo');
+if (undo) {
+    undo.querySelector('[data-undo-cancel]').addEventListener('click', () => {
+        undo.open = false;
+        undo.querySelector('summary').focus();
+    });
+    undo.addEventListener('toggle', () => {
+        if (undo.open) undo.scrollIntoView({block: 'nearest'});
+        else undo.querySelector('form').reset();
+    });
+}
 const review = document.getElementById('ponto-review');
 if (review) {
     review.querySelector('[data-cancel]').addEventListener('click', () => review.close());
@@ -48,6 +59,11 @@ function openDay(day) {
     const summary = count === 1 ? '1 batida' : count + ' batidas';
     dialog.querySelector('[data-count]').textContent = day.off ? 'Folga · ' + summary : summary;
     dialog.querySelector('[data-marks]').replaceChildren(...day.marks.map(renderMark));
+    if (undo) {
+        undo.open = false;
+        undo.querySelector('form').reset();
+        undo.hidden = day.marks[count - 1]?.at !== undo.dataset.undoAt;
+    }
     const add = dialog.querySelector('.ponto-add');
     if (add) {
         add.reset();

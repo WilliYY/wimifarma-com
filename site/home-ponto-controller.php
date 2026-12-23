@@ -97,7 +97,12 @@ function wf_home_ponto_handle_post(?PDO $db, int $userId, bool $canAdjust, strin
         exit('A página expirou. Abra o Ponto novamente.');
     }
 
-    $adjusting = $action !== 'ponto_bater';
+    $undo = $action === 'ponto_desfazer';
+    if ($undo && isset($_POST['ponto_usuario'])) {
+        http_response_code(403);
+        exit('Você pode desfazer apenas as próprias batidas.');
+    }
+    $adjusting = !$undo && $action !== 'ponto_bater';
     if ($adjusting && !$canAdjust) {
         http_response_code(403);
         exit('Apenas a conta mestre pode ajustar horários.');
@@ -106,18 +111,27 @@ function wf_home_ponto_handle_post(?PDO $db, int $userId, bool $canAdjust, strin
     $feedback = array('ok' => false, 'message' => 'Não foi possível registrar. Confira o estado atual do ponto antes de tentar novamente.');
     $targetId = $adjusting ? wf_home_ponto_id($_POST['ponto_usuario'] ?? null) : null;
     $month = wf_home_ponto_month($_POST['mes'] ?? null);
-    $returnPath = $adjusting || ($_POST['ponto_return'] ?? null) === 'ponto'
+    $returnPath = $adjusting || $undo || ($_POST['ponto_return'] ?? null) === 'ponto'
         ? wf_ponto_url($month, $targetId) : '/#ponto';
 
     if ($db !== null) {
         try {
-            if ($adjusting) {
+            if ($undo) {
+                $expectedId = $_POST['ponto_expected_id'] ?? null;
+                $choice = $_POST['ponto_desfazer'] ?? null;
+                if (is_string($expectedId) && strlen($expectedId) <= 100 && in_array($choice, ['ultima', 'duas'], true)
+                    && wf_ponto_undo($db, $userId, $expectedId, $choice === 'duas')) {
+                    $feedback = ['ok' => true, 'message' => $choice === 'duas' ? 'As duas batidas foram desfeitas.' : 'Última batida desfeita.'];
+                } else {
+                    $feedback = ['ok' => false, 'message' => 'A batida mudou ou não pode ser desfeita. Confira o ponto de hoje.'];
+                }
+            } elseif ($adjusting) {
                 if ($targetId !== null) {
                     $feedback = wf_home_ponto_admin_write($db, $userId, $targetId, $action);
                 }
             } else {
                 $expectedId = $_POST['ponto_expected_id'] ?? null;
-                if (is_string($expectedId) && preg_match('/^(?:0|[1-9]\d{0,18}(?::[1-9]\d{0,18})?)$/D', $expectedId)) {
+                if (is_string($expectedId) && strlen($expectedId) <= 100) {
                     $recorded = wf_ponto_punch($db, $userId, $expectedId);
                     $feedback = $recorded === null
                         ? array('ok' => false, 'message' => 'O estado do ponto mudou. Confira a última batida abaixo.')

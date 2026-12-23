@@ -21,7 +21,7 @@ O sistema centraliza a presenca web e ferramentas internas da Wimifarma:
 - Entrega para cadastro rapido com responsavel selecionavel, previa termica ao vivo, comprovante com marca fixa, comissao por responsavel, pagamento resumido e historico auditado;
 - Indicacao para campanhas com cupons termicos, comissao financeira do indicador e +300 XP por uso confirmado;
 - Usuarios para logins individuais, permissoes por modulo, vinculo com XP e historico central;
-- Ponto com entrada e saída na Home, calendário mensal navegável e totais por dia, semana e mês. Só a conta mestre registra folgas e corrige batidas, com histórico. Consulte [Ponto](docs/40-ponto.md).
+- Ponto com entrada e saída na Home, calendário mensal e totais por dia, semana e mês. O colaborador pode desfazer a própria batida acidental de hoje. Só a conta mestre registra folgas, inclui horários e edita batidas. Consulte [Ponto](docs/40-ponto.md).
 - Login / Senha para cofre interno simples de acessos da farmacia, com aba restrita `Contas` para admin/gerente, senha cifrada e auditoria;
 - Gestao para contas a pagar manuais, itens de composicao, pagamentos parciais, vencimentos, categorias livres e total pago por mes;
 - XP para gamificar vendas dos atendentes com cadastro de funcionarios, fotos, pontos e niveis;

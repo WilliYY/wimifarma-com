@@ -3,19 +3,44 @@ declare(strict_types=1);
 
 function wf_ponto_status(PDO $pdo, int $userId): array
 {
-    $statement = $pdo->prepare('SELECT id, is_open, punched_at, (SELECT max(change.id) FROM core_ponto_reclassifications change JOIN core_ponto_punches original ON original.id = change.punch_id WHERE original.user_id = :revision_user) AS revision FROM core_ponto_effective_punches WHERE user_id = :user_id ORDER BY punched_at DESC, id DESC LIMIT 1');
-    $statement->execute(['user_id' => $userId, 'revision_user' => $userId]);
-    $row = $statement->fetch(PDO::FETCH_ASSOC);
-    return [
-        'id' => $row ? (string) $row['id'] . ($row['revision'] !== null ? ':' . $row['revision'] : '') : '0',
-        'is_open' => $row && in_array($row['is_open'], [true, 1, '1', 't'], true),
-        'at' => $row ? (new DateTimeImmutable($row['punched_at']))->setTimezone(new DateTimeZone('America/Sao_Paulo')) : null,
+    // Read marks, eligibility and revisions from one database snapshot, including an empty history.
+    $statement = $pdo->prepare('WITH account AS (SELECT id, active AND lower(trim(COALESCE(role, \'\'))) <> \'farmacia\' AS eligible FROM core_users WHERE id = :user_id) SELECT latest.*, account.eligible,
+        (SELECT max(change.id) FROM core_ponto_reclassifications change JOIN core_ponto_punches original ON original.id = change.punch_id WHERE original.user_id = account.id) AS revision,
+        (SELECT max(undo.id) FROM core_ponto_undos undo JOIN core_ponto_punches original ON original.id = undo.punch_id WHERE original.user_id = account.id) AS undo_revision,
+        statement_timestamp() AS server_now
+        FROM (SELECT 1) seed LEFT JOIN account ON true LEFT JOIN LATERAL (
+            SELECT effective.id, effective.is_open, effective.punched_at, effective.adjusted
+            FROM core_ponto_effective_punches effective WHERE effective.user_id = account.id
+            ORDER BY effective.punched_at DESC, effective.id DESC LIMIT 2
+        ) latest ON true ORDER BY latest.punched_at DESC, latest.id DESC');
+    $statement->execute(['user_id' => $userId]);
+    $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+    $row = $rows[0];
+    $timezone = new DateTimeZone('America/Sao_Paulo');
+    $status = [
+        'id' => ($row['id'] !== null ? (string) $row['id'] . ($row['revision'] !== null ? ':' . $row['revision'] : '') : '0')
+            . ($row['undo_revision'] !== null ? ':u' . $row['undo_revision'] : ''),
+        'is_open' => $row['id'] !== null && in_array($row['is_open'], [true, 1, '1', 't'], true),
+        'at' => $row['id'] !== null ? (new DateTimeImmutable($row['punched_at']))->setTimezone($timezone) : null,
     ];
+    $now = (new DateTimeImmutable($row['server_now']))->setTimezone($timezone);
+    $untouchedToday = static fn(array $mark): bool => $mark['id'] !== null
+        && !in_array($mark['adjusted'], [true, 1, '1', 't'], true)
+        && (new DateTimeImmutable($mark['punched_at']))->setTimezone($timezone)->format('Y-m-d') === $now->format('Y-m-d')
+        && new DateTimeImmutable($mark['punched_at']) <= $now;
+    if (in_array($row['eligible'], [true, 1, '1', 't'], true) && $untouchedToday($row)) {
+        $previousAt = isset($rows[1]) ? (new DateTimeImmutable($rows[1]['punched_at']))->setTimezone($timezone) : null;
+        $pair = $previousAt !== null && $untouchedToday($rows[1])
+            && in_array($rows[1]['is_open'], [true, 1, '1', 't'], true) !== $status['is_open']
+            && (float) $status['at']->format('U.u') - (float) $previousAt->format('U.u') <= 60;
+        $status['undo'] = ['pair' => $pair, 'previous_at' => $pair ? $previousAt : null];
+    }
+    return $status;
 }
 
 function wf_ponto_punch(PDO $pdo, int $userId, string $expectedId): ?array
 {
-    if (!preg_match('/^(0|[1-9][0-9]*(?::[1-9][0-9]*)?)$/D', $expectedId)) {
+    if (!preg_match('/^(0|[1-9][0-9]*(?::[1-9][0-9]*)?)(?::u[1-9][0-9]*)?$/D', $expectedId)) {
         return null;
     }
     $pdo->beginTransaction();
@@ -42,6 +67,45 @@ function wf_ponto_punch(PDO $pdo, int $userId, string $expectedId): ?array
     } catch (Throwable $error) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
+        }
+        throw $error;
+    }
+}
+
+function wf_ponto_undo(PDO $pdo, int $userId, string $expectedId, bool $pair = false): bool
+{
+    if (!preg_match('/^(0|[1-9][0-9]*(?::[1-9][0-9]*)?)(?::u[1-9][0-9]*)?$/D', $expectedId)) {
+        return false;
+    }
+    $pdo->beginTransaction();
+    try {
+        $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        $statement = $pdo->prepare("SELECT id FROM core_users WHERE id = :user_id AND active = true AND lower(trim(COALESCE(role, ''))) <> 'farmacia' FOR UPDATE");
+        $statement->execute(['user_id' => $userId]);
+        if (!$statement->fetchColumn()) {
+            $pdo->rollBack();
+            return false;
+        }
+        $status = wf_ponto_status($pdo, $userId);
+        if ($status['id'] !== $expectedId || !isset($status['undo']) || ($pair && !$status['undo']['pair'])) {
+            $pdo->rollBack();
+            return false;
+        }
+        $statement = $pdo->prepare('SELECT id FROM core_ponto_effective_punches WHERE user_id = :user_id ORDER BY punched_at DESC, id DESC LIMIT 2');
+        $statement->execute(['user_id' => $userId]);
+        $ids = $statement->fetchAll(PDO::FETCH_COLUMN);
+        $statement = $pdo->prepare('INSERT INTO core_ponto_undos (punch_id, actor_user_id) VALUES (:punch_id, :actor_id)');
+        foreach (array_slice($ids, 0, $pair ? 2 : 1) as $id) {
+            $statement->execute(['punch_id' => $id, 'actor_id' => $userId]);
+        }
+        $pdo->commit();
+        return true;
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        if ($error instanceof PDOException && str_starts_with((string) $error->getCode(), '23')) {
+            return false;
         }
         throw $error;
     }

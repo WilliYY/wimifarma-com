@@ -57,6 +57,13 @@ CREATE TABLE IF NOT EXISTS core_ponto_reclassifications (
 CREATE INDEX IF NOT EXISTS core_ponto_reclassifications_punch_idx
     ON core_ponto_reclassifications (punch_id, id DESC);
 
+CREATE TABLE IF NOT EXISTS core_ponto_undos (
+    id BIGSERIAL PRIMARY KEY,
+    punch_id BIGINT NOT NULL UNIQUE REFERENCES core_ponto_punches(id) ON DELETE RESTRICT,
+    actor_user_id BIGINT NOT NULL REFERENCES core_users(id) ON DELETE RESTRICT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
 CREATE OR REPLACE VIEW core_ponto_effective_punches AS
 SELECT punch.id, punch.user_id, COALESCE(reclassification.adjusted_open, punch.is_open) AS is_open,
        COALESCE(adjustment.adjusted_at, punch.punched_at) AS punched_at,
@@ -69,7 +76,8 @@ LEFT JOIN LATERAL (
 LEFT JOIN LATERAL (
     SELECT id, adjusted_open FROM core_ponto_reclassifications
     WHERE punch_id = punch.id ORDER BY id DESC LIMIT 1
-) reclassification ON true;
+) reclassification ON true
+WHERE NOT EXISTS (SELECT 1 FROM core_ponto_undos undo WHERE undo.punch_id = punch.id);
 
 CREATE OR REPLACE FUNCTION core_ponto_prevent_mutation() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
@@ -96,6 +104,11 @@ CREATE TRIGGER core_ponto_days_off_append_only
 DROP TRIGGER IF EXISTS core_ponto_reclassifications_append_only ON core_ponto_reclassifications;
 CREATE TRIGGER core_ponto_reclassifications_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON core_ponto_reclassifications
+    FOR EACH STATEMENT EXECUTE FUNCTION core_ponto_prevent_mutation();
+
+DROP TRIGGER IF EXISTS core_ponto_undos_append_only ON core_ponto_undos;
+CREATE TRIGGER core_ponto_undos_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON core_ponto_undos
     FOR EACH STATEMENT EXECUTE FUNCTION core_ponto_prevent_mutation();
 
 COMMIT;

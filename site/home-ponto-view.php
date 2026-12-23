@@ -163,7 +163,42 @@ function wf_ponto_admin_fields(string $action, int $targetId, string $csrf, stri
     <?php
 }
 
-function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string $userLabel): void
+function wf_ponto_undo_form(array $status, string $csrf, string $month): void
+{
+    $last = $status['at']->format('H:i:s');
+    $type = $status['is_open'] ? 'entrada' : 'saída';
+    $undo = $status['undo'];
+    ?>
+    <details class="ponto-undo" hidden data-undo-at="<?php echo $status['at']->format('Y-m-d\TH:i:s.uP'); ?>">
+        <summary>Corrigir batida acidental</summary>
+        <form method="post" action="/" autocomplete="off">
+            <input type="hidden" name="wf_home_action" value="ponto_desfazer">
+            <input type="hidden" name="wf_home_csrf" value="<?php echo wf_home_e($csrf); ?>">
+            <input type="hidden" name="ponto_expected_id" value="<?php echo wf_home_e($status['id']); ?>">
+            <input type="hidden" name="mes" value="<?php echo $month; ?>">
+            <?php if ($undo['pair']): ?>
+                <label>
+                    <input type="radio" name="ponto_desfazer" value="ultima" checked>
+                    <span>Desfazer só a <?php echo $type; ?> das <strong><?php echo $last; ?></strong></span>
+                </label>
+                <label>
+                    <input type="radio" name="ponto_desfazer" value="duas">
+                    <span>Desfazer as duas <strong><?php echo $undo['previous_at']->format('H:i:s') . ' e ' . $last; ?></strong></span>
+                </label>
+            <?php else: ?>
+                <input type="hidden" name="ponto_desfazer" value="ultima">
+                <p>Desfazer a <?php echo $type; ?> das <strong><?php echo $last; ?></strong>?</p>
+            <?php endif; ?>
+            <div class="ponto-undo-actions">
+                <button type="button" class="ponto-text-button" data-undo-cancel>Cancelar</button>
+                <button type="submit" class="wf-ponto-button">Confirmar correção</button>
+            </div>
+        </form>
+    </details>
+    <?php
+}
+
+function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string $userLabel, ?array $status): void
 {
     ?>
     <dialog class="ponto-dialog" id="ponto-day" aria-labelledby="ponto-day-label">
@@ -173,6 +208,7 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
         </header>
         <div class="ponto-dialog-total"><span data-count></span><strong data-total></strong></div>
         <div data-marks></div>
+        <?php if (isset($status['undo'])) wf_ponto_undo_form($status, $csrf, $month); ?>
         <template id="ponto-mark">
             <div class="ponto-record">
                 <div class="ponto-record-line">
@@ -269,8 +305,8 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Ponto · Wimifarma</title>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
-    <link rel="stylesheet" href="/ponto.css?v=3">
-    <script src="/ponto.js?v=3" defer></script>
+    <link rel="stylesheet" href="/ponto.css?v=4">
+    <script src="/ponto.js?v=4" defer></script>
 </head>
 <body class="wf-ponto-page" data-today="<?php echo $today->format('Y-m-d'); ?>">
     <header class="ponto-top">
@@ -345,7 +381,7 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
                     </div>
                 <?php endforeach; ?>
             </section>
-            <?php wf_ponto_day_dialog($targetId, $csrf, $yearMonth, $userLabel); ?>
+            <?php wf_ponto_day_dialog($targetId, $csrf, $yearMonth, $userLabel, $viewingOwn ? $status : null); ?>
             <?php if ($targetId !== null && ($feedback['review']['target'] ?? null) === $targetId): ?>
                 <?php wf_ponto_review_dialog($feedback['review'], $csrf, $yearMonth, $userLabel); ?>
             <?php endif; ?>

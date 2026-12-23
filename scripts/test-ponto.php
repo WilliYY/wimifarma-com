@@ -219,7 +219,87 @@ try {
     $assert(wf_ponto_set_day_off($pdo, 1, 13, '2020-07-11', true), 'Folga em intervalo originalmente livre');
     $assert(!wf_ponto_add_missing($pdo, 1, 13, null, $at('2020-07-10 10:00'), null, $preview) && $preview === null, 'Reclassificacao que atravessa folga rejeitada antes da previa');
     $assert((int) $pdo->query('SELECT count(*) FROM core_ponto_punches WHERE user_id = 13')->fetchColumn() === 4, 'Conflito com folga preserva todas as batidas');
-    foreach (['UPDATE core_ponto_punches SET is_open = false', 'DELETE FROM core_ponto_punches', 'TRUNCATE core_ponto_punches, core_ponto_adjustments, core_ponto_reclassifications', 'DELETE FROM core_ponto_adjustments', 'DELETE FROM core_ponto_days_off', 'UPDATE core_ponto_days_off SET day_off = false', 'TRUNCATE core_ponto_days_off', 'DELETE FROM core_ponto_reclassifications', 'UPDATE core_ponto_reclassifications SET adjusted_open = true', 'TRUNCATE core_ponto_reclassifications'] as $mutation) {
+    $pdo->exec("INSERT INTO core_users SELECT n, 'desfazer_' || n, true, 'user' FROM generate_series(14, 25) n");
+    $first = wf_ponto_punch($pdo, 14, '0');
+    $assert(isset($first['undo']) && !$first['undo']['pair'] && $first['undo']['previous_at'] === null, 'Batida propria de hoje permite desfazer uma');
+    $assert(!wf_ponto_undo($pdo, 15, $first['id']) && !wf_ponto_undo($pdo, 14, 'invalido'), 'Token invalido ou de outra conta nao desfaz');
+    $assert(!wf_ponto_undo($pdo, 14, $first['id'], true), 'Desfazer par exige duas batidas elegiveis');
+    $assert(wf_ponto_undo($pdo, 14, $first['id']), 'Usuario desfaz a propria entrada de hoje');
+    $empty = wf_ponto_status($pdo, 14);
+    $assert(str_starts_with($empty['id'], '0:u') && !$empty['is_open'] && $empty['at'] === null && !isset($empty['undo']), 'Vazio depois de desfazer preserva revisao');
+    $assert(!wf_ponto_undo($pdo, 14, $first['id']) && wf_ponto_punch($pdo, 14, '0') === null, 'Retry e aba vazia anterior nao escrevem depois de desfazer');
+    $assert((int) $pdo->query('SELECT count(*) FROM core_ponto_punches WHERE user_id = 14')->fetchColumn() === 1, 'Desfazer preserva batida original');
+    $assert((int) $pdo->query('SELECT count(*) FROM core_ponto_undos WHERE actor_user_id = 14 AND created_at IS NOT NULL')->fetchColumn() === 1, 'Auditoria unica identifica usuario e momento');
+    $again = wf_ponto_punch($pdo, 14, $empty['id']);
+    $assert($again !== null && $again['is_open'], 'Pagina atualizada volta a registrar entrada');
+
+    $pairEntry = wf_ponto_punch($pdo, 15, '0');
+    $pairExit = wf_ponto_punch($pdo, 15, $pairEntry['id']);
+    $assert($pairExit['undo']['pair'] && $pairExit['undo']['previous_at']->getTimezone()->getName() === 'America/Sao_Paulo', 'Par de cliques proximos oferece as duas batidas no fuso correto');
+    $assert(wf_ponto_undo($pdo, 15, $pairExit['id'], true), 'Desfaz par atomico');
+    $assert(!wf_ponto_status($pdo, 15)['is_open'] && wf_ponto_month($pdo, 15)['month_seconds'] === 0, 'Par desfeito sai do calendario e dos totais');
+    $assert((int) $pdo->query('SELECT count(*) FROM core_ponto_undos WHERE actor_user_id = 15')->fetchColumn() === 2, 'Cada original do par recebe auditoria');
+
+    $todayStart = $at($today);
+    $serverNow = new DateTimeImmutable((string) $pdo->query('SELECT clock_timestamp()')->fetchColumn());
+    $elapsedToday = $serverNow->getTimestamp() - $todayStart->getTimestamp();
+    // Boundary fixtures need enough elapsed time in the actual Sao Paulo day.
+    if ($elapsedToday >= 61) {
+        $start = $serverNow->modify('-61 seconds')->setTimezone(new DateTimeZone('America/Sao_Paulo'));
+        $base = $seed(16, true, $start->format(DateTimeInterface::ATOM));
+        $closed = $seed(16, false, $start->modify('+60 seconds')->format(DateTimeInterface::ATOM));
+        $near = wf_ponto_status($pdo, 16);
+        $assert($near['undo']['pair'], 'Limite de 60 segundos permite desfazer par');
+        $assert(wf_ponto_month($pdo, 16)['month_seconds'] === 60, 'Par elegivel conta seus segundos antes de desfazer');
+        $assert(wf_ponto_undo($pdo, 16, $near['id']), 'Saida pode ser desfeita sozinha');
+        $restored = wf_ponto_status($pdo, 16);
+        $assert($restored['is_open'] && str_starts_with($restored['id'], $base . ':u'), 'Desfazer saida restaura entrada com nova revisao');
+        $assert(wf_ponto_punch($pdo, 16, $base) === null && !wf_ponto_undo($pdo, 16, $near['id']), 'Retorno ao mesmo ID nao revalida abas antigas');
+        $assert(wf_ponto_month($pdo, 16)['month_seconds'] === 0, 'Jornada novamente aberta nao soma duracao fechada');
+        $calendar = wf_ponto_month($pdo, 16);
+        $remainingIds = [];
+        foreach ($calendar['weeks'] as $week) {
+            foreach ($week['days'] as $day) {
+                foreach ($day['marks'] as $mark) {
+                    $remainingIds[] = $mark['id'];
+                }
+            }
+        }
+        $assert($remainingIds === [$base], 'Calendario conserva ID real e omite a batida desfeita');
+        $seed(17, true, $start->format(DateTimeInterface::ATOM));
+        $seed(17, false, $start->modify('+61 seconds')->format(DateTimeInterface::ATOM));
+        $far = wf_ponto_status($pdo, 17);
+        $assert(!$far['undo']['pair'] && !wf_ponto_undo($pdo, 17, $far['id'], true), '61 segundos bloqueiam desfazer par sem retirar a ultima');
+    }
+
+    $old = $seed(18, true, $todayStart->modify('-1 second')->format(DateTimeInterface::ATOM));
+    $assert(!isset(wf_ponto_status($pdo, 18)['undo']) && !wf_ponto_undo($pdo, 18, $old), 'Batida do dia anterior nao pode ser desfeita');
+    $future = $seed(19, true, $serverNow->modify('+1 day')->format(DateTimeInterface::ATOM));
+    $assert(!isset(wf_ponto_status($pdo, 19)['undo']) && !wf_ponto_undo($pdo, 19, $future), 'Batida futura nao pode ser desfeita');
+    $legacyStatement = $pdo->prepare('INSERT INTO core_ponto_punches (user_id, is_open, recorded_at) VALUES (20, true, NULL) RETURNING id');
+    $legacyStatement->execute();
+    $legacy = (string) $legacyStatement->fetchColumn();
+    $assert(wf_ponto_undo($pdo, 20, $legacy), 'Batida pessoal legada de hoje sem recorded_at continua elegivel');
+    $manualStatement = $pdo->prepare('INSERT INTO core_ponto_punches (user_id, is_open, actor_user_id) VALUES (21, true, 1) RETURNING id');
+    $manualStatement->execute();
+    $manual = (string) $manualStatement->fetchColumn();
+    $assert(!isset(wf_ponto_status($pdo, 21)['undo']) && !wf_ponto_undo($pdo, 21, $manual), 'Inclusao do mestre nao pode ser desfeita pelo funcionario');
+    $adjusted = wf_ponto_punch($pdo, 22, '0');
+    $statement = $pdo->prepare('INSERT INTO core_ponto_adjustments (punch_id, actor_user_id, previous_at, adjusted_at) VALUES (?, 1, ?, ?)');
+    $statement->execute([$adjusted['id'], $adjusted['at']->format(DateTimeInterface::ATOM), $adjusted['at']->format(DateTimeInterface::ATOM)]);
+    $assert(!isset(wf_ponto_status($pdo, 22)['undo']) && !wf_ponto_undo($pdo, 22, $adjusted['id']), 'Qualquer auditoria de ajuste bloqueia desfazer');
+    $reclassified = wf_ponto_punch($pdo, 23, '0');
+    $statement = $pdo->prepare("INSERT INTO core_ponto_reclassifications (punch_id, actor_user_id, previous_open, adjusted_open, confirmation_token) VALUES (?, 1, true, false, 'teste')");
+    $statement->execute([$reclassified['id']]);
+    $reclassified = wf_ponto_status($pdo, 23);
+    $assert(!isset($reclassified['undo']) && !wf_ponto_undo($pdo, 23, $reclassified['id']), 'Reclassificacao do mestre bloqueia desfazer');
+    $inactive = wf_ponto_punch($pdo, 24, '0');
+    $institutional = wf_ponto_punch($pdo, 25, '0');
+    $pdo->exec("UPDATE core_users SET active = false WHERE id = 24; UPDATE core_users SET role = 'farmacia' WHERE id = 25");
+    $assert(!wf_ponto_undo($pdo, 24, $inactive['id']) && !isset(wf_ponto_status($pdo, 24)['undo']), 'Conta desativada perde permissao para desfazer');
+    $assert(!wf_ponto_undo($pdo, 25, $institutional['id']) && !isset(wf_ponto_status($pdo, 25)['undo']), 'Conta institucional nao pode desfazer');
+    $assert(!wf_ponto_undo($pdo, 999999, '0'), 'Conta inexistente nao pode desfazer');
+    foreach (['UPDATE core_ponto_punches SET is_open = false', 'DELETE FROM core_ponto_punches', 'TRUNCATE core_ponto_punches, core_ponto_adjustments, core_ponto_reclassifications, core_ponto_undos', 'DELETE FROM core_ponto_adjustments', 'DELETE FROM core_ponto_days_off', 'UPDATE core_ponto_days_off SET day_off = false', 'TRUNCATE core_ponto_days_off', 'DELETE FROM core_ponto_reclassifications', 'UPDATE core_ponto_reclassifications SET adjusted_open = true', 'TRUNCATE core_ponto_reclassifications', 'UPDATE core_ponto_undos SET actor_user_id = 1', 'DELETE FROM core_ponto_undos', 'TRUNCATE core_ponto_undos'] as $mutation) {
         try {
             $pdo->exec($mutation);
             $assert(false, 'Mutacao indevida aceita');
