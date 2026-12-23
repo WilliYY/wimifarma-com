@@ -21,6 +21,16 @@ $assert = static function (bool $condition, string $description) use (&$checks):
     $checks++;
 };
 $at = static fn(string $value): DateTimeImmutable => new DateTimeImmutable($value, new DateTimeZone('America/Sao_Paulo'));
+$calendarDay = static function (array $month, string $date): array {
+    foreach ($month['weeks'] as $week) {
+        foreach ($week['days'] as $day) {
+            if ($day['date']->format('Y-m-d') === $date) {
+                return $day;
+            }
+        }
+    }
+    throw new RuntimeException('Dia ausente no calendario: ' . $date);
+};
 $seed = static function (int $userId, bool $open, string $time) use ($pdo, $at): string {
     $statement = $pdo->prepare('INSERT INTO core_ponto_punches (user_id, is_open, punched_at) VALUES (?, ?, ?) RETURNING id');
     $statement->execute([$userId, $open ? 'true' : 'false', $at($time)->format(DateTimeInterface::ATOM)]);
@@ -33,6 +43,77 @@ try {
     $pdo->exec($sql);
     $assert(true, 'Schema idempotente');
     $pdo->exec("INSERT INTO core_users VALUES (1, 'adm', true, 'admin'), (2, 'operador', true, 'user'), (3, 'farmacia', true, 'farmacia'), (4, 'inativo', false, 'user'), (5, 'calendario', true, 'user'), (6, 'Admin', true, 'admin'), (7, 'bordas', true, 'user'), (8, 'correcao', true, 'user'), (9, 'folga', true, 'user'), (10, 'folga_hoje', true, 'user')");
+
+    $proxyIp = '192.0.2.10';
+    foreach ([
+        [['REMOTE_ADDR' => '198.51.100.8', 'HTTP_X_REAL_IP' => '203.0.113.8', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9'], '198.51.100.8'],
+        [['REMOTE_ADDR' => $proxyIp, 'HTTP_X_REAL_IP' => '203.0.113.8', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9'], '203.0.113.8'],
+        [['REMOTE_ADDR' => $proxyIp, 'HTTP_X_FORWARDED_FOR' => '203.0.113.9'], null],
+        [['REMOTE_ADDR' => $proxyIp, 'HTTP_X_REAL_IP' => 'invalido'], null],
+        [['REMOTE_ADDR' => 'invalido', 'HTTP_X_REAL_IP' => '203.0.113.8'], null],
+        [['REMOTE_ADDR' => '2001:db8::8'], '2001:db8::8'],
+        [[], null],
+    ] as [$server, $expectedIp]) {
+        $assert(wf_ponto_origin($server, $proxyIp)['ip'] === $expectedIp, 'Origem usa somente peer direto ou X-Real-IP do proxy confiavel');
+    }
+    foreach ([
+        [['HTTP_USER_AGENT' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'], 'desktop'],
+        [['HTTP_USER_AGENT' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'], 'desktop'],
+        [['HTTP_USER_AGENT' => 'Mozilla/5.0 (Linux; Android 14) Mobile'], 'mobile'],
+        [['HTTP_USER_AGENT' => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)'], 'mobile'],
+        [['HTTP_SEC_CH_UA_MOBILE' => '?1'], 'mobile'],
+        [['HTTP_USER_AGENT' => 'Mozilla/5.0 (iPad; CPU OS 17_0) Mobile'], 'tablet'],
+        [['HTTP_USER_AGENT' => 'Mozilla/5.0 (Linux; Android 14)'], 'tablet'],
+        [['HTTP_USER_AGENT' => 'Dispositivo ficticio'], 'unknown'],
+        [[], 'unknown'],
+    ] as [$server, $expectedDevice]) {
+        $assert(wf_ponto_origin($server, $proxyIp)['device'] === $expectedDevice, 'Classificacao de dispositivo preserva PC, celular, tablet ou desconhecido');
+    }
+    $pdo->exec("INSERT INTO core_users VALUES (26, 'origem', true, 'user'), (27, 'observacao', true, 'user'), (28, 'outra_observacao', true, 'user')");
+    $savedServer = $_SERVER;
+    try {
+        $_SERVER = ['REMOTE_ADDR' => '198.51.100.44', 'HTTP_X_REAL_IP' => '203.0.113.44', 'HTTP_USER_AGENT' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'];
+        $originPunch = wf_ponto_punch($pdo, 26, '0');
+        $assert($originPunch !== null && $originPunch['origin_ip'] === '198.51.100.44' && $originPunch['origin_device'] === 'desktop' && !$originPunch['manual'], 'Batida real retorna origem capturada no servidor');
+        $storedOrigin = $pdo->query('SELECT host(origin_ip) AS ip, origin_device AS device FROM core_ponto_punches WHERE id = ' . (int) $originPunch['id'])->fetch(PDO::FETCH_ASSOC);
+        $assert($storedOrigin === ['ip' => '198.51.100.44', 'device' => 'desktop'], 'Batida persiste origem real e ignora header forjado');
+        $_SERVER = ['REMOTE_ADDR' => '203.0.113.45', 'HTTP_USER_AGENT' => 'Mozilla/5.0 (iPhone)'];
+        $originStatus = wf_ponto_status($pdo, 26);
+        $originCalendar = wf_ponto_month($pdo, 26);
+        $originMark = $calendarDay($originCalendar, $originStatus['at']->format('Y-m-d'))['marks'][0];
+        $assert($originStatus['origin_ip'] === '198.51.100.44' && $originStatus['origin_device'] === 'desktop' && $originMark['origin_ip'] === '198.51.100.44' && $originMark['origin_device'] === 'desktop', 'Leitura de origem nao usa a requisicao atual');
+    } finally {
+        $_SERVER = $savedServer;
+    }
+
+    $noteDay = '2020-07-10';
+    $assert(wf_ponto_notes($pdo, 27, $noteDay, '2020-07-11') === [], 'Observacao inicial vazia');
+    $assert(wf_ponto_save_note($pdo, 27, $noteDay, '0', '  Conferencia ficticia  '), 'Usuario cria observacao do dia');
+    $firstNote = wf_ponto_notes($pdo, 27, $noteDay, '2020-07-11')[$noteDay];
+    $firstRevision = (string) $firstNote['id'];
+    $assert($firstNote['note'] === 'Conferencia ficticia', 'Observacao preserva texto normalizado');
+    $assert(wf_ponto_save_note($pdo, 28, $noteDay, '0', 'Outra conta') && wf_ponto_save_note($pdo, 27, '2020-07-11', '0', 'Outro dia'), 'Observacoes independentes por usuario e dia');
+    $assert(count(wf_ponto_notes($pdo, 27, $noteDay, '2020-07-11')) === 1 && wf_ponto_notes($pdo, 28, $noteDay, '2020-07-11')[$noteDay]['note'] === 'Outra conta', 'Consulta isola usuario e limite final exclusivo');
+    $assert(wf_ponto_save_note($pdo, 27, $noteDay, $firstRevision, 'Conferencia ficticia'), 'Retry identico confirma observacao');
+    $assert((int) $pdo->query("SELECT count(*) FROM core_ponto_notes WHERE user_id = 27 AND day = '2020-07-10'")->fetchColumn() === 1, 'Retry nao cria revisao redundante');
+    $assert(!wf_ponto_save_note($pdo, 27, $noteDay, '0', 'Aba antiga'), 'Criacao antiga nao substitui observacao existente');
+    $assert(wf_ponto_save_note($pdo, 27, $noteDay, $firstRevision, 'Conferencia revisada'), 'Edicao exige revisao atual');
+    $editedNote = wf_ponto_notes($pdo, 27, $noteDay, '2020-07-11')[$noteDay];
+    $assert((string) $editedNote['id'] !== $firstRevision && $editedNote['note'] === 'Conferencia revisada', 'Edicao gera nova revisao');
+    $assert(!wf_ponto_save_note($pdo, 27, $noteDay, $firstRevision, 'Sobrescrita antiga'), 'Revisao anterior nao sobrescreve edicao');
+    $noteCalendar = $calendarDay(wf_ponto_month($pdo, 27, $at('2020-07-15')), $noteDay);
+    $assert($noteCalendar['note'] === 'Conferencia revisada' && $noteCalendar['note_id'] === (string) $editedNote['id'], 'Calendario mostra observacao e revisao atuais');
+    $assert(wf_ponto_save_note($pdo, 27, $noteDay, (string) $editedNote['id'], ''), 'Remocao cria revisao vazia');
+    $removedNote = wf_ponto_notes($pdo, 27, $noteDay, '2020-07-11')[$noteDay];
+    $assert($removedNote['note'] === '' && (string) $removedNote['id'] !== (string) $editedNote['id'], 'Remocao preserva revisao e apaga texto visivel');
+    $assert(!wf_ponto_save_note($pdo, 27, $noteDay, (string) $editedNote['id'], 'Restauracao antiga'), 'Revisao antiga nao ressuscita observacao removida');
+    $assert((int) $pdo->query("SELECT count(*) FROM core_ponto_notes WHERE user_id = 27 AND day = '2020-07-10'")->fetchColumn() === 3, 'Criacao, edicao e remocao preservam historico');
+    foreach ([3, 4, 999999] as $blockedId) {
+        $assert(!wf_ponto_save_note($pdo, $blockedId, $noteDay, '0', 'Nao autorizado') && !$pdo->inTransaction(), 'Conta inelegivel nao grava observacao nem deixa transacao aberta');
+    }
+    foreach ([['2020-02-30', '0', 'Data invalida'], [$noteDay, '-1', 'Revisao invalida'], [$noteDay, (string) $removedNote['id'], str_repeat('a', 301)], [$noteDay, (string) $removedNote['id'], "Texto\0invalido"]] as [$day, $revision, $note]) {
+        $assert(!wf_ponto_save_note($pdo, 27, $day, $revision, $note), 'Observacao rejeita data, revisao ou texto invalido');
+    }
 
     $assert(wf_ponto_status($pdo, 2) === ['id' => '0', 'is_open' => false, 'at' => null], 'Estado inicial vazio');
     $entry = wf_ponto_punch($pdo, 2, '0');
@@ -68,6 +149,13 @@ try {
     $assert($month['weeks'][4]['seconds'] === 3600, 'Semana inclui agosto sem contar sessao aberta');
     $august = wf_ponto_month($pdo, 5, $at('2020-08-15'));
     $assert($august['month_seconds'] === 1800 && wf_ponto_status($pdo, 5)['is_open'], 'Batida anterior a janela e sessao aberta');
+    $dayPeriods = $calendarDay($month, '2020-07-01');
+    $assert(array_column($dayPeriods['marks'], 'period_seconds') === [14400, 14400, 15840, 15840] && $dayPeriods['seconds'] === 30240, 'Entrada e saida mostram duracao do periodo sem duplicar total diario');
+    $nightEntry = $calendarDay($month, '2020-07-31');
+    $nightExit = $calendarDay($august, '2020-08-01');
+    $assert($nightEntry['marks'][0]['period_seconds'] === 3600 && $nightExit['marks'][0]['period_seconds'] === 3600 && $nightEntry['seconds'] === 1800 && $nightExit['seconds'] === 1800, 'Overnight exibe periodo inteiro em ambas as batidas e rateia totais por dia');
+    $assert($dayPeriods['marks'][0]['origin_ip'] === null && $dayPeriods['marks'][0]['origin_device'] === null && !$dayPeriods['marks'][0]['manual'], 'Batida legada mantem origem desconhecida sem inventar dados');
+    $assert($calendarDay($august, '2020-08-02')['marks'][0]['period_seconds'] === null, 'Entrada aberta nao recebe duracao ficticia');
     $seed(7, true, '2020-06-28 23:00:00');
     $seed(7, false, '2020-06-29 01:00:00');
     $seed(7, true, '2020-08-02 23:00:00');
@@ -299,6 +387,15 @@ try {
     $assert(!wf_ponto_undo($pdo, 24, $inactive['id']) && !isset(wf_ponto_status($pdo, 24)['undo']), 'Conta desativada perde permissao para desfazer');
     $assert(!wf_ponto_undo($pdo, 25, $institutional['id']) && !isset(wf_ponto_status($pdo, 25)['undo']), 'Conta institucional nao pode desfazer');
     $assert(!wf_ponto_undo($pdo, 999999, '0'), 'Conta inexistente nao pode desfazer');
+    foreach (["UPDATE core_ponto_notes SET note = 'Alterado'", 'DELETE FROM core_ponto_notes', 'TRUNCATE core_ponto_notes'] as $mutation) {
+        try {
+            $pdo->exec($mutation);
+            $assert(false, 'Mutacao de observacao aceita');
+        } catch (PDOException $expected) {
+            $assert(str_contains($expected->getMessage(), 'Batidas do Ponto sao imutaveis'), 'Historico de observacoes protegido');
+        }
+    }
+    $assert(wf_ponto_notes($pdo, 27, $noteDay, '2020-07-11')[$noteDay]['note'] === '' && (int) $pdo->query("SELECT count(*) FROM core_ponto_notes WHERE user_id = 27 AND day = '2020-07-10'")->fetchColumn() === 3, 'Mutacoes bloqueadas preservam remocao e historico das observacoes');
     foreach (['UPDATE core_ponto_punches SET is_open = false', 'DELETE FROM core_ponto_punches', 'TRUNCATE core_ponto_punches, core_ponto_adjustments, core_ponto_reclassifications, core_ponto_undos', 'DELETE FROM core_ponto_adjustments', 'DELETE FROM core_ponto_days_off', 'UPDATE core_ponto_days_off SET day_off = false', 'TRUNCATE core_ponto_days_off', 'DELETE FROM core_ponto_reclassifications', 'UPDATE core_ponto_reclassifications SET adjusted_open = true', 'TRUNCATE core_ponto_reclassifications', 'UPDATE core_ponto_undos SET actor_user_id = 1', 'DELETE FROM core_ponto_undos', 'TRUNCATE core_ponto_undos'] as $mutation) {
         try {
             $pdo->exec($mutation);

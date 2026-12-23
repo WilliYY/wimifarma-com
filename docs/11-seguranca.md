@@ -1,5 +1,11 @@
 # 11 - Seguranca
 
+## Origem das batidas de ponto
+
+O PHP registra a origem das novas batidas pessoais no core. Usa o endereço da conexão e aceita `X-Real-IP` apenas se o par imediato for o endereço resolvido de `nginx-proxy-manager-app-1`. O proxy deve sobrescrever esse cabeçalho com `$remote_addr`. Antes de mudar a rede ou o proxy, valide a resolução pelo container web e a configuração efetiva do Nginx. Não use `X-Forwarded-For` enviado pelo cliente para identificar a batida.
+
+O tipo do aparelho é uma estimativa baseada em `Sec-CH-UA-Mobile` e `User-Agent`. Guarda-se a categoria, sem o texto completo do navegador no Ponto. IP e categoria servem para consulta pelo titular e pelo mestre, sem autorizar ou bloquear uma batida. Uma rede compartilhada pode apresentar o mesmo endereço para vários aparelhos. Os horários são definidos pelo servidor e as revisões preservam os originais. Consulte [Ponto](40-ponto.md).
+
 ## Correcoes da auditoria - 2026-10-30
 
 - Notas, Usuarios, Codigos, Gestao, Pedidos, Tarefa, XP, Financeiro, Cashback e Cotacao usam limitador persistente no core nos logins diretos. As identidades por usuario, IP e par sao compartilhadas com a Home; renovar a sessao nao remove o bloqueio. Falha no core interrompe a autenticacao, sem fallback para limite apenas em cookie ou memoria local.

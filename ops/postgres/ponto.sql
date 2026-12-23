@@ -18,6 +18,19 @@ ALTER TABLE core_ponto_punches ADD COLUMN IF NOT EXISTS actor_user_id BIGINT REF
 -- Existing punches keep their original times. New ones also retain when they were entered.
 ALTER TABLE core_ponto_punches ADD COLUMN IF NOT EXISTS recorded_at TIMESTAMPTZ;
 ALTER TABLE core_ponto_punches ALTER COLUMN recorded_at SET DEFAULT clock_timestamp();
+ALTER TABLE core_ponto_punches ADD COLUMN IF NOT EXISTS origin_ip INET;
+ALTER TABLE core_ponto_punches ADD COLUMN IF NOT EXISTS origin_device TEXT
+    CHECK (origin_device IN ('mobile', 'tablet', 'desktop', 'unknown'));
+
+CREATE TABLE IF NOT EXISTS core_ponto_notes (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES core_users(id) ON DELETE RESTRICT,
+    day DATE NOT NULL,
+    note TEXT NOT NULL CHECK (char_length(note) <= 300),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS core_ponto_notes_user_day_idx
+    ON core_ponto_notes (user_id, day, id DESC);
 
 CREATE TABLE IF NOT EXISTS core_ponto_days_off (
     id BIGSERIAL PRIMARY KEY,
@@ -67,7 +80,8 @@ CREATE TABLE IF NOT EXISTS core_ponto_undos (
 CREATE OR REPLACE VIEW core_ponto_effective_punches AS
 SELECT punch.id, punch.user_id, COALESCE(reclassification.adjusted_open, punch.is_open) AS is_open,
        COALESCE(adjustment.adjusted_at, punch.punched_at) AS punched_at,
-       adjustment.id IS NOT NULL OR reclassification.id IS NOT NULL OR punch.actor_user_id IS NOT NULL AS adjusted
+       adjustment.id IS NOT NULL OR reclassification.id IS NOT NULL OR punch.actor_user_id IS NOT NULL AS adjusted,
+       host(punch.origin_ip) AS origin_ip, punch.origin_device, punch.actor_user_id IS NOT NULL AS manual
 FROM core_ponto_punches punch
 LEFT JOIN LATERAL (
     SELECT id, adjusted_at FROM core_ponto_adjustments
@@ -109,6 +123,11 @@ CREATE TRIGGER core_ponto_reclassifications_append_only
 DROP TRIGGER IF EXISTS core_ponto_undos_append_only ON core_ponto_undos;
 CREATE TRIGGER core_ponto_undos_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON core_ponto_undos
+    FOR EACH STATEMENT EXECUTE FUNCTION core_ponto_prevent_mutation();
+
+DROP TRIGGER IF EXISTS core_ponto_notes_append_only ON core_ponto_notes;
+CREATE TRIGGER core_ponto_notes_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON core_ponto_notes
     FOR EACH STATEMENT EXECUTE FUNCTION core_ponto_prevent_mutation();
 
 COMMIT;

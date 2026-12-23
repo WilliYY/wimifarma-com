@@ -21,7 +21,8 @@ O sistema centraliza a presenca web e ferramentas internas da Wimifarma:
 - Entrega para cadastro rapido com responsavel selecionavel, previa termica ao vivo, comprovante com marca fixa, comissao por responsavel, pagamento resumido e historico auditado;
 - Indicacao para campanhas com cupons termicos, comissao financeira do indicador e +300 XP por uso confirmado;
 - Usuarios para logins individuais, permissoes por modulo, vinculo com XP e historico central;
-- Ponto com entrada e saída na Home, calendário mensal e totais por dia, semana e mês. O colaborador pode desfazer a própria batida acidental de hoje. Só a conta mestre registra folgas, inclui horários e edita batidas. Consulte [Ponto](docs/40-ponto.md).
+- A Home mostra a grade completa ao login mestre `adm`. Para as demais contas, oculta os cartões Miauby, Tarefas, Bloco de notas/lembretes, Indicação e Pedidos. As permissões dos módulos e o widget do Miauby continuam iguais.
+- O [Ponto](docs/40-ponto.md) mostra a origem das novas batidas, a duração dos períodos e os totais diários, semanais e mensais. A Home permite confirmar uma correção de batida acidental de hoje e exibe a observação do dia. Cada pessoa escreve no próprio calendário. Só a conta mestre registra folgas, inclui horários e edita batidas.
 - Login / Senha para cofre interno simples de acessos da farmacia, com aba restrita `Contas` para admin/gerente, senha cifrada e auditoria;
 - Gestao para contas a pagar manuais, itens de composicao, pagamentos parciais, vencimentos, categorias livres e total pago por mes;
 - XP para gamificar vendas dos atendentes com cadastro de funcionarios, fotos, pontos e niveis;

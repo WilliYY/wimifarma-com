@@ -1,5 +1,11 @@
 # 08 - Autenticacao e permissoes
 
+## Visibilidade na Home e no Ponto
+
+O login mestre exato `adm` vê todos os cartões. A grade das demais contas oculta temporariamente Miauby, Tarefas, Bloco de notas/lembretes, Indicação e Pedidos. O filtro de apresentação ocorre no PHP, sem alterar as permissões de acesso direto, o widget do Miauby ou a regra própria de Miauby Whats.
+
+O titular da conta individual ativa pode escrever observações e desfazer batidas elegíveis apenas em seu próprio ponto. A conta mestre pode consultar a origem e as observações da equipe e fazer os ajustes administrativos de jornada descritos em [Ponto](40-ponto.md). Ela não escreve observações em nome de outra pessoa.
+
 ## O que esta parte do sistema faz
 
 Controla sessao, login, usuario atual, CSRF e acesso por perfil nos modulos internos. WordPress tem sua propria autenticacao separada.

@@ -64,16 +64,34 @@ function wf_ponto_view_clock(?array $status, string $csrf, string $return, ?stri
     <?php
 }
 
+function wf_ponto_origin_label(array $mark): string
+{
+    if (!empty($mark['manual'])) return 'Inclusão pelo administrador';
+    if (!isset($mark['origin_device'])) return 'Origem não registrada';
+    $device = match ($mark['origin_device']) {
+        'mobile' => 'Celular', 'tablet' => 'Tablet', 'desktop' => 'Computador',
+        default => 'Dispositivo não identificado',
+    };
+    return $device . ' · ' . ($mark['origin_ip'] ? 'IP ' . $mark['origin_ip'] : 'IP indisponível');
+}
+
 function wf_ponto_render_shortcut(?array $status, string $csrf, ?array $feedback): void
 {
     ?>
     <section class="wf-ponto-shortcut" id="ponto" aria-labelledby="wf-ponto-shortcut-title">
         <div class="wf-ponto-shortcut-heading">
-            <h2 id="wf-ponto-shortcut-title">Meu ponto</h2>
+            <h2 id="wf-ponto-shortcut-title"><?php wf_ponto_icon('clock'); ?> Meu ponto</h2>
             <a class="wf-ponto-link" href="/?ponto=1">Ver meu ponto <span aria-hidden="true">→</span></a>
         </div>
         <?php wf_ponto_view_feedback($feedback); ?>
         <?php wf_ponto_view_clock($status, $csrf, 'home'); ?>
+        <?php if (isset($status['undo'])) wf_ponto_undo_form($status, $csrf, null); ?>
+        <?php if (isset($status['at'])): ?>
+            <span class="wf-ponto-source"><?php echo wf_home_e(wf_ponto_origin_label($status)); ?></span>
+        <?php endif; ?>
+        <?php if (($status['note'] ?? '') !== ''): ?>
+            <p class="wf-ponto-today-note"><strong>Hoje</strong> <?php echo wf_home_e($status['note']); ?></p>
+        <?php endif; ?>
     </section>
     <?php
 }
@@ -96,6 +114,7 @@ function wf_ponto_calendar_day(array $day, string $today, string $weekday): void
     $marks = $day['marks'];
     $count = count($marks);
     $off = $day['day_off'];
+    $note = $day['note'] ?? '';
     $seconds = (int) $day['seconds'];
     $classes = ['ponto-day'];
     if (!$day['in_month']) {
@@ -107,6 +126,7 @@ function wf_ponto_calendar_day(array $day, string $today, string $weekday): void
     if ($off) {
         $classes[] = 'is-off';
     }
+    if ($note !== '') $classes[] = 'has-note';
     $label = $weekday . ', ' . $date->format('d/m/Y');
     $summary = $count . ($count === 1 ? ' batida' : ' batidas');
     $duration = wf_ponto_view_duration($seconds);
@@ -114,6 +134,8 @@ function wf_ponto_calendar_day(array $day, string $today, string $weekday): void
         'date' => $iso,
         'label' => $label,
         'off' => $off,
+        'note' => $note,
+        'revision' => $day['note_id'] ?? '0',
         'worked' => $seconds > 0,
         'total' => $duration,
         'marks' => array_map(static fn(array $mark): array => [
@@ -121,11 +143,14 @@ function wf_ponto_calendar_day(array $day, string $today, string $weekday): void
             'type' => $mark['type'] === 'entrada' ? 'Entrada' : 'Saída',
             'at' => $mark['at']->format('Y-m-d\TH:i:s.uP'),
             'adjusted' => $mark['adjusted'],
+            'origin' => wf_ponto_origin_label($mark),
+            'duration' => $mark['period_seconds'] === null ? 'Em aberto' : wf_ponto_view_duration($mark['period_seconds']),
         ], $marks),
     ];
     ?>
     <button type="button" class="<?php echo implode(' ', $classes); ?>" aria-haspopup="dialog"
-        aria-label="<?php echo wf_home_e($label . ($off ? ', folga' : '') . ', ' . $summary . ', ' . $duration); ?>"
+        aria-label="<?php echo wf_home_e($label . ($off ? ', folga' : '') . ', ' . $summary . ', ' . $duration . ($note !== '' ? ', observação: ' . $note : '')); ?>"
+        <?php if ($note !== ''): ?>title="<?php echo wf_home_e($note); ?>"<?php endif; ?>
         <?php if ($iso === $today): ?>aria-current="date"<?php endif; ?>
         data-day="<?php echo wf_home_e(json_encode($details, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)); ?>">
         <span class="ponto-date-line">
@@ -141,13 +166,18 @@ function wf_ponto_calendar_day(array $day, string $today, string $weekday): void
         </span>
         <?php if ($off && $count === 0): ?><span class="ponto-off-label"><?php wf_ponto_icon('off'); ?>Folga</span><?php endif; ?>
         <?php if ($count > 0): ?>
-            <span class="ponto-times">
-                <?php foreach (array_slice($marks, 0, 4) as $mark): ?>
+            <span class="ponto-times<?php echo $marks[0]['type'] === 'entrada' ? ' paired' : ''; ?>">
+                <?php foreach (array_slice($marks, 0, 4) as $position => $mark): ?>
                     <span class="<?php echo $mark['type'] === 'entrada' ? 'clock-in' : 'clock-out'; ?>" title="<?php echo $mark['type'] === 'entrada' ? 'Entrada' : 'Saída'; ?><?php echo $mark['adjusted'] ? ' · Corrigido pelo administrador' : ''; ?>">
                         <?php echo $mark['at']->format('H:i'); ?><?php if ($mark['adjusted']): ?><sup>*</sup><?php endif; ?>
                     </span>
+                    <?php if ($position % 2 === 1 && $marks[0]['type'] === 'entrada' && $mark['period_seconds'] !== null): ?>
+                        <span class="ponto-duration"><?php echo wf_ponto_short_duration($mark['period_seconds']); ?></span>
+                    <?php endif; ?>
                 <?php endforeach; ?>
             </span>
+        <?php elseif ($note !== '' && !$off): ?>
+            <span class="ponto-note-preview"><?php echo wf_home_e($note); ?></span>
         <?php endif; ?>
     </button>
     <?php
@@ -163,19 +193,24 @@ function wf_ponto_admin_fields(string $action, int $targetId, string $csrf, stri
     <?php
 }
 
-function wf_ponto_undo_form(array $status, string $csrf, string $month): void
+function wf_ponto_undo_form(array $status, string $csrf, ?string $month): void
 {
     $last = $status['at']->format('H:i:s');
     $type = $status['is_open'] ? 'entrada' : 'saída';
     $undo = $status['undo'];
     ?>
-    <details class="ponto-undo" hidden data-undo-at="<?php echo $status['at']->format('Y-m-d\TH:i:s.uP'); ?>">
-        <summary>Corrigir batida acidental</summary>
+    <details class="ponto-undo" <?php if ($month !== null) echo 'hidden'; ?> data-undo-at="<?php echo $status['at']->format('Y-m-d\TH:i:s.uP'); ?>">
+        <?php if ($month === null): ?>
+            <summary aria-label="Corrigir batida acidental" title="Corrigir batida acidental">×</summary>
+        <?php else: ?>
+            <summary>Corrigir batida acidental</summary>
+        <?php endif; ?>
         <form method="post" action="/" autocomplete="off">
             <input type="hidden" name="wf_home_action" value="ponto_desfazer">
             <input type="hidden" name="wf_home_csrf" value="<?php echo wf_home_e($csrf); ?>">
             <input type="hidden" name="ponto_expected_id" value="<?php echo wf_home_e($status['id']); ?>">
-            <input type="hidden" name="mes" value="<?php echo $month; ?>">
+            <input type="hidden" name="ponto_return" value="<?php echo $month === null ? 'home' : 'ponto'; ?>">
+            <?php if ($month !== null): ?><input type="hidden" name="mes" value="<?php echo $month; ?>"><?php endif; ?>
             <?php if ($undo['pair']): ?>
                 <label>
                     <input type="radio" name="ponto_desfazer" value="ultima" checked>
@@ -198,7 +233,7 @@ function wf_ponto_undo_form(array $status, string $csrf, string $month): void
     <?php
 }
 
-function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string $userLabel, ?array $status): void
+function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string $userLabel, ?array $status, bool $own): void
 {
     ?>
     <dialog class="ponto-dialog" id="ponto-day" aria-labelledby="ponto-day-label">
@@ -207,16 +242,32 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
             <button type="button" class="ponto-icon" data-close aria-label="Fechar">×</button>
         </header>
         <div class="ponto-dialog-total"><span data-count></span><strong data-total></strong></div>
+        <p class="ponto-note-text" data-note hidden></p>
         <div data-marks></div>
         <?php if (isset($status['undo'])) wf_ponto_undo_form($status, $csrf, $month); ?>
+        <?php if ($own): ?>
+            <details class="ponto-notes">
+                <summary>Adicionar observação</summary>
+                <form method="post" action="/">
+                    <input type="hidden" name="wf_home_action" value="ponto_observacao">
+                    <input type="hidden" name="wf_home_csrf" value="<?php echo wf_home_e($csrf); ?>">
+                    <input type="hidden" name="mes" value="<?php echo $month; ?>">
+                    <input type="hidden" name="ponto_dia">
+                    <input type="hidden" name="ponto_revisao">
+                    <textarea aria-label="Observação do dia" rows="3" name="observacao" maxlength="300" placeholder="Ex. Feriado ou início de plantão"></textarea>
+                    <div><button type="button" class="ponto-text-button" data-clear-note>Limpar</button><button class="wf-ponto-button">Salvar observação</button></div>
+                </form>
+            </details>
+        <?php endif; ?>
         <template id="ponto-mark">
             <div class="ponto-record">
                 <div class="ponto-record-line">
-                    <span data-type></span><strong data-time></strong>
+                    <span data-type></span><strong data-time></strong><span data-period></span>
                     <?php if ($targetId !== null): ?>
                         <button type="button" class="ponto-text-button" data-edit aria-expanded="false">Ajustar</button>
                     <?php endif; ?>
                 </div>
+                <small data-origin></small>
                 <small data-adjusted hidden>Corrigido pelo administrador</small>
                 <?php if ($targetId !== null): ?>
                     <form method="post" action="/" class="ponto-edit" hidden>
@@ -305,8 +356,8 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Ponto · Wimifarma</title>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
-    <link rel="stylesheet" href="/ponto.css?v=4">
-    <script src="/ponto.js?v=4" defer></script>
+    <link rel="stylesheet" href="/ponto.css?v=5">
+    <script src="/ponto.js?v=5" type="module"></script>
 </head>
 <body class="wf-ponto-page" data-today="<?php echo $today->format('Y-m-d'); ?>">
     <header class="ponto-top">
@@ -381,7 +432,7 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
                     </div>
                 <?php endforeach; ?>
             </section>
-            <?php wf_ponto_day_dialog($targetId, $csrf, $yearMonth, $userLabel, $viewingOwn ? $status : null); ?>
+            <?php wf_ponto_day_dialog($targetId, $csrf, $yearMonth, $userLabel, $viewingOwn ? $status : null, $viewingOwn); ?>
             <?php if ($targetId !== null && ($feedback['review']['target'] ?? null) === $targetId): ?>
                 <?php wf_ponto_review_dialog($feedback['review'], $csrf, $yearMonth, $userLabel); ?>
             <?php endif; ?>

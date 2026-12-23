@@ -30,6 +30,9 @@ function renderMark(mark) {
     type.textContent = mark.type;
     type.className = mark.type === 'Entrada' ? 'clock-in' : 'clock-out';
     row.querySelector('[data-time]').textContent = mark.at.slice(11, 19);
+    row.querySelector('[data-period]').textContent = mark.duration;
+    row.querySelector('[data-period]').title = 'Duração deste período';
+    row.querySelector('[data-origin]').textContent = mark.origin;
     row.querySelector('[data-adjusted]').hidden = !mark.adjusted;
     const edit = row.querySelector('[data-edit]');
     if (edit) {
@@ -51,7 +54,7 @@ function renderMark(mark) {
     return row;
 }
 
-function openDay(day) {
+function openDay(day, editNote = false) {
     dialog.querySelector('.wf-ponto-feedback')?.remove();
     dialog.querySelector('#ponto-day-label').textContent = day.label;
     dialog.querySelector('[data-total]').textContent = day.total;
@@ -59,6 +62,18 @@ function openDay(day) {
     const summary = count === 1 ? '1 batida' : count + ' batidas';
     dialog.querySelector('[data-count]').textContent = day.off ? 'Folga · ' + summary : summary;
     dialog.querySelector('[data-marks]').replaceChildren(...day.marks.map(renderMark));
+    const note = dialog.querySelector('[data-note]');
+    note.textContent = day.note;
+    note.hidden = !day.note;
+    const notes = dialog.querySelector('.ponto-notes');
+    if (notes) {
+        const form = notes.querySelector('form');
+        notes.open = editNote;
+        notes.querySelector('summary').textContent = day.note ? 'Editar observação' : 'Adicionar observação';
+        form.elements.ponto_dia.value = day.date;
+        form.elements.ponto_revisao.value = day.revision;
+        form.elements.observacao.value = day.note;
+    }
     if (undo) {
         undo.open = false;
         undo.querySelector('form').reset();
@@ -78,6 +93,7 @@ function openDay(day) {
     }
     dialog.showModal();
     dialog.scrollTop = 0;
+    if (notes && editNote) notes.querySelector('textarea').focus();
 }
 
 function restoreRejectedChange(add, retry) {
@@ -108,10 +124,29 @@ function restoreRejectedChange(add, retry) {
 }
 
 if (dialog) {
-    document.querySelector('.ponto-calendar').addEventListener('click', (event) => {
+    const calendar = document.querySelector('.ponto-calendar');
+    calendar.addEventListener('click', (event) => {
         const day = event.target.closest('[data-day]');
         if (day) openDay(JSON.parse(day.dataset.day));
     });
+    const notes = dialog.querySelector('.ponto-notes');
+    if (notes) {
+        calendar.addEventListener('contextmenu', (event) => {
+            const button = event.target.closest('[data-day]');
+            if (!button || event.shiftKey) return;
+            event.preventDefault();
+            button.focus({preventScroll: true});
+            openDay(JSON.parse(button.dataset.day), true);
+        });
+        notes.querySelector('[data-clear-note]').addEventListener('click', () => {
+            const input = notes.querySelector('textarea');
+            input.value = '';
+            input.focus();
+        });
+        notes.addEventListener('toggle', () => {
+            if (notes.open) notes.scrollIntoView({block: 'nearest'});
+        });
+    }
     dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
     dialog.addEventListener('click', (event) => {
         if (event.target !== dialog) return;

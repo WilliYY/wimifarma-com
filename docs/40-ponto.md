@@ -10,9 +10,17 @@ No computador, cada dia mostra o total e até quatro horários. A marca verde in
 
 O total semanal soma de segunda a domingo, inclusive nas viradas de mês. A barra representa o progresso até as 42 horas da escala 5×2. Ao atingir essa meta, o total fica verde com um sinal de conclusão. O total do mês soma apenas suas datas. O cálculo usa segundos, inclui os períodos depois da saída e divide jornadas à meia-noite. A grade resume horas e minutos. O detalhe de cada dia mostra também os segundos.
 
+Sábado e domingo têm fundo lilás claro e as folgas mantêm o destaque verde. Em telas largas, o calendário mostra a duração ao lado de cada par do dia. Nos detalhes, a mesma duração aparece na entrada e na saída correspondentes. Cada período entra uma única vez no total. Uma entrada sem saída aparece em aberto.
+
+## Origem e observações
+
+O atalho da Home mostra a origem da última batida e a observação de hoje. Abra o dia para ver o dispositivo estimado e o IP de cada nova batida pessoal. Esses dados ficam visíveis ao titular e à conta mestre na consulta da equipe. Batidas antigas ficam com origem não registrada. Uma inclusão manual identifica o administrador. Ajustar um horário preserva a origem original.
+
+Use o botão direito sobre uma data para abrir a edição da observação. No celular ou pelo teclado, abra o dia e escolha **Adicionar observação** ou **Editar observação**. Escreva até 300 caracteres e escolha **Salvar observação**. Para remover o texto, use **Limpar** e salve. Cada pessoa, inclusive o administrador, escreve somente no próprio calendário. Uma observação não muda horas nem marca folga.
+
 ## Batida acidental
 
-Em **Ver meu ponto**, clique no dia de hoje e abra **Corrigir batida acidental**. Confira o horário e clique em **Confirmar correção**. **Cancelar** fecha a escolha sem alterar o ponto.
+Na Home, use o **×** ao lado do botão de ponto. Em **Ver meu ponto**, clique no dia de hoje e abra **Corrigir batida acidental**. Confira o horário e clique em **Confirmar correção**. **Cancelar** fecha a escolha sem alterar o ponto.
 
 - Se você bateu a saída sem querer, desfaça só a saída. A entrada continua válida e a jornada volta a ficar aberta.
 - Se você bateu a entrada sem querer, desfaça a entrada. O ponto volta ao estado anterior.
@@ -39,6 +47,10 @@ As mudanças entre entrada e saída são gravadas em `core_ponto_reclassificatio
 Os formulários usam a sessão e o CSRF da Home. As ações `ponto_ajustar`, `ponto_incluir` e `ponto_folga` revalidam a conta mestre e a conta de destino dentro da transação. Cada batida verifica o último estado visto na página e serializa a gravação por usuário para impedir que um reenvio ou clique duplicado inverta o estado.
 
 A ação `ponto_desfazer` recusa um usuário de destino e usa a identidade da sessão. O servidor confere novamente as batidas sob bloqueio antes de registrar o desfazimento em `core_ponto_undos`. A view `core_ponto_effective_punches` deixa de considerar essas batidas. O campo `ponto_expected_id` é opaco e inclui as revisões de reclassificação e desfazimento para bloquear abas antigas mesmo quando o último ID visível volta a ser o anterior.
+
+Novas batidas pessoais gravam `origin_ip` e `origin_device` em `core_ponto_punches`. A classificação usa os sinais enviados pelo navegador. Um IP pode ser compartilhado por vários aparelhos e a identificação do navegador pode mudar. Não há bloqueio de celular nem certificação de PC da farmácia.
+
+A ação `ponto_observacao` rejeita conta de destino. Usa a sessão, CSRF, bloqueio da conta ativa e a revisão do dia para proteger edições simultâneas. Cada alteração gera uma linha imutável em `core_ponto_notes`. A revisão mais recente vale para o calendário e a Home. Texto vazio indica remoção.
 
 Antes de publicar o PHP em um ambiente, aplique a migração versionada. Use a conta dona do schema core e ajuste o nome do container e do banco conforme o ambiente.
 

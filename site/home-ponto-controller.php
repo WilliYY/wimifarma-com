@@ -98,11 +98,12 @@ function wf_home_ponto_handle_post(?PDO $db, int $userId, bool $canAdjust, strin
     }
 
     $undo = $action === 'ponto_desfazer';
-    if ($undo && isset($_POST['ponto_usuario'])) {
+    $note = $action === 'ponto_observacao';
+    if (($undo || $note) && isset($_POST['ponto_usuario'])) {
         http_response_code(403);
-        exit('Você pode desfazer apenas as próprias batidas.');
+        exit('Esta ação só está disponível no seu próprio ponto.');
     }
-    $adjusting = !$undo && $action !== 'ponto_bater';
+    $adjusting = !$undo && !$note && $action !== 'ponto_bater';
     if ($adjusting && !$canAdjust) {
         http_response_code(403);
         exit('Apenas a conta mestre pode ajustar horários.');
@@ -111,12 +112,22 @@ function wf_home_ponto_handle_post(?PDO $db, int $userId, bool $canAdjust, strin
     $feedback = array('ok' => false, 'message' => 'Não foi possível registrar. Confira o estado atual do ponto antes de tentar novamente.');
     $targetId = $adjusting ? wf_home_ponto_id($_POST['ponto_usuario'] ?? null) : null;
     $month = wf_home_ponto_month($_POST['mes'] ?? null);
-    $returnPath = $adjusting || $undo || ($_POST['ponto_return'] ?? null) === 'ponto'
+    $returnPath = $adjusting || $note || ($undo && ($_POST['ponto_return'] ?? null) !== 'home') || ($_POST['ponto_return'] ?? null) === 'ponto'
         ? wf_ponto_url($month, $targetId) : '/#ponto';
 
     if ($db !== null) {
         try {
-            if ($undo) {
+            if ($note) {
+                $day = $_POST['ponto_dia'] ?? null;
+                $text = $_POST['observacao'] ?? null;
+                $revision = $_POST['ponto_revisao'] ?? null;
+                $feedback = ['ok' => false, 'message' => 'Confira a observação. O dia pode ter sido alterado em outra aba.'];
+                if (is_string($day) && strlen($day) === 10 && wf_home_ponto_adjustment_date($day . 'T00:00') !== null
+                    && is_string($text) && strlen($text) <= 1500 && is_string($revision)
+                    && wf_ponto_save_note($db, $userId, $day, $revision, str_replace("\r\n", "\n", $text))) {
+                    $feedback = ['ok' => true, 'message' => trim($text) === '' ? 'Observação removida.' : 'Observação salva.'];
+                }
+            } elseif ($undo) {
                 $expectedId = $_POST['ponto_expected_id'] ?? null;
                 $choice = $_POST['ponto_desfazer'] ?? null;
                 if (is_string($expectedId) && strlen($expectedId) <= 100 && in_array($choice, ['ultima', 'duas'], true)
@@ -197,6 +208,11 @@ function wf_home_ponto_context(array $identity, string $userLabel, bool $showPag
         try {
             if ($selectedUserId === $userId) {
                 $status = wf_ponto_status($db, $userId);
+                if (!$showPage) {
+                    $today = new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo'));
+                    $day = $today->format('Y-m-d');
+                    $status['note'] = wf_ponto_notes($db, $userId, $day, $today->modify('+1 day')->format('Y-m-d'))[$day]['note'] ?? '';
+                }
             }
             if ($showPage) {
                 $month = wf_ponto_month($db, $selectedUserId, $reference);

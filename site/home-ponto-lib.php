@@ -1,6 +1,69 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/home-auth-security.php';
+
+function wf_ponto_origin(array $server, string $proxyIp): array
+{
+    $peer = wf_home_login_normalize_ip((string) ($server['REMOTE_ADDR'] ?? ''));
+    // Nginx Proxy Manager overwrites X-Real-IP. Only its Docker peer may provide it.
+    $ip = $peer !== 'unknown' && $peer === $proxyIp
+        ? wf_home_login_normalize_ip((string) ($server['HTTP_X_REAL_IP'] ?? ''))
+        : $peer;
+    $agent = strtolower(substr((string) ($server['HTTP_USER_AGENT'] ?? ''), 0, 1024));
+    $device = match (true) {
+        preg_match('/ipad|tablet|kindle|silk\//', $agent) === 1 => 'tablet',
+        ($server['HTTP_SEC_CH_UA_MOBILE'] ?? '') === '?1',
+        preg_match('/iphone|ipod|mobile|windows phone/', $agent) === 1 => 'mobile',
+        str_contains($agent, 'android') => 'tablet',
+        preg_match('/windows nt|macintosh|x11|cros/', $agent) === 1 => 'desktop',
+        default => 'unknown',
+    };
+    return ['ip' => $ip === 'unknown' ? null : $ip, 'device' => $device];
+}
+
+function wf_ponto_notes(PDO $pdo, int $userId, string $start, string $end): array
+{
+    $query = $pdo->prepare('SELECT DISTINCT ON (day) day, id, note FROM core_ponto_notes
+        WHERE user_id = :user_id AND day >= :start_day AND day < :end_day ORDER BY day, id DESC');
+    $query->execute(['user_id' => $userId, 'start_day' => $start, 'end_day' => $end]);
+    return $query->fetchAll(PDO::FETCH_GROUP | PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+}
+
+function wf_ponto_save_note(PDO $pdo, int $userId, string $day, string $revision, string $note): bool
+{
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $day, new DateTimeZone('America/Sao_Paulo'));
+    $note = trim($note);
+    if (!$date || $date->format('Y-m-d') !== $day || !preg_match('/^(0|[1-9]\d{0,18})$/D', $revision)
+        || !mb_check_encoding($note, 'UTF-8') || mb_strlen($note, 'UTF-8') > 300 || str_contains($note, "\0")) {
+        return false;
+    }
+    $pdo->beginTransaction();
+    try {
+        $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        $lock = $pdo->prepare("SELECT id FROM core_users WHERE id = :user_id AND active AND lower(trim(COALESCE(role, ''))) <> 'farmacia' FOR UPDATE");
+        $lock->execute(['user_id' => $userId]);
+        if (!$lock->fetchColumn()) {
+            $pdo->rollBack();
+            return false;
+        }
+        $latest = wf_ponto_notes($pdo, $userId, $day, $date->modify('+1 day')->format('Y-m-d'))[$day] ?? null;
+        if ((string) ($latest['id'] ?? 0) !== $revision) {
+            $pdo->rollBack();
+            return false;
+        }
+        if (($latest['note'] ?? '') !== $note) {
+            $save = $pdo->prepare('INSERT INTO core_ponto_notes (user_id, day, note) VALUES (:user_id, :day, :note)');
+            $save->execute(['user_id' => $userId, 'day' => $day, 'note' => $note]);
+        }
+        $pdo->commit();
+        return true;
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $error;
+    }
+}
+
 function wf_ponto_status(PDO $pdo, int $userId): array
 {
     // Read marks, eligibility and revisions from one database snapshot, including an empty history.
@@ -9,7 +72,7 @@ function wf_ponto_status(PDO $pdo, int $userId): array
         (SELECT max(undo.id) FROM core_ponto_undos undo JOIN core_ponto_punches original ON original.id = undo.punch_id WHERE original.user_id = account.id) AS undo_revision,
         statement_timestamp() AS server_now
         FROM (SELECT 1) seed LEFT JOIN account ON true LEFT JOIN LATERAL (
-            SELECT effective.id, effective.is_open, effective.punched_at, effective.adjusted
+            SELECT effective.id, effective.is_open, effective.punched_at, effective.adjusted, effective.origin_ip, effective.origin_device, effective.manual
             FROM core_ponto_effective_punches effective WHERE effective.user_id = account.id
             ORDER BY effective.punched_at DESC, effective.id DESC LIMIT 2
         ) latest ON true ORDER BY latest.punched_at DESC, latest.id DESC');
@@ -24,6 +87,11 @@ function wf_ponto_status(PDO $pdo, int $userId): array
         'at' => $row['id'] !== null ? (new DateTimeImmutable($row['punched_at']))->setTimezone($timezone) : null,
     ];
     $now = (new DateTimeImmutable($row['server_now']))->setTimezone($timezone);
+    if ($row['id'] !== null) {
+        $status['origin_ip'] = $row['origin_ip'];
+        $status['origin_device'] = $row['origin_device'];
+        $status['manual'] = in_array($row['manual'], [true, 1, '1', 't'], true);
+    }
     $untouchedToday = static fn(array $mark): bool => $mark['id'] !== null
         && !in_array($mark['adjusted'], [true, 1, '1', 't'], true)
         && (new DateTimeImmutable($mark['punched_at']))->setTimezone($timezone)->format('Y-m-d') === $now->format('Y-m-d')
@@ -43,6 +111,7 @@ function wf_ponto_punch(PDO $pdo, int $userId, string $expectedId): ?array
     if (!preg_match('/^(0|[1-9][0-9]*(?::[1-9][0-9]*)?)(?::u[1-9][0-9]*)?$/D', $expectedId)) {
         return null;
     }
+    $origin = wf_ponto_origin($_SERVER, gethostbyname('nginx-proxy-manager-app-1'));
     $pdo->beginTransaction();
     try {
         $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
@@ -57,7 +126,9 @@ function wf_ponto_punch(PDO $pdo, int $userId, string $expectedId): ?array
             $pdo->rollBack();
             return null;
         }
-        $statement = $pdo->prepare('INSERT INTO core_ponto_punches (user_id, is_open) VALUES (:user_id, :is_open)');
+        $statement = $pdo->prepare('INSERT INTO core_ponto_punches (user_id, is_open, origin_ip, origin_device) VALUES (:user_id, :is_open, :ip, :device)');
+        $statement->bindValue(':ip', $origin['ip'], $origin['ip'] === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+        $statement->bindValue(':device', $origin['device']);
         $statement->bindValue(':user_id', $userId, PDO::PARAM_INT);
         $statement->bindValue(':is_open', !$status['is_open'], PDO::PARAM_BOOL);
         $statement->execute();
@@ -385,7 +456,11 @@ function wf_ponto_month(PDO $pdo, int $userId, ?DateTimeImmutable $now = null): 
     $windowStart = $monthStart->modify('-' . ((int) $monthStart->format('N') - 1) . ' days');
     $windowEnd = $monthEnd->modify('+' . (8 - (int) $monthEnd->format('N')) . ' days');
     // Include the nearest mark on each side to close intervals crossing the window.
-    $statement = $pdo->prepare('SELECT id, is_open, punched_at, adjusted FROM core_ponto_effective_punches WHERE user_id = :user_id AND (punched_at >= :window_start OR id = (SELECT id FROM core_ponto_effective_punches WHERE user_id = :previous_user AND punched_at < :previous_start ORDER BY punched_at DESC, id DESC LIMIT 1)) AND (punched_at < :window_end OR id = (SELECT id FROM core_ponto_effective_punches WHERE user_id = :next_user AND punched_at >= :next_end ORDER BY punched_at, id LIMIT 1)) ORDER BY punched_at, id');
+    $statement = $pdo->prepare('SELECT id, is_open, punched_at, adjusted, origin_ip, origin_device, manual
+        FROM core_ponto_effective_punches WHERE user_id = :user_id
+        AND (punched_at >= :window_start OR id = (SELECT id FROM core_ponto_effective_punches WHERE user_id = :previous_user AND punched_at < :previous_start ORDER BY punched_at DESC, id DESC LIMIT 1))
+        AND (punched_at < :window_end OR id = (SELECT id FROM core_ponto_effective_punches WHERE user_id = :next_user AND punched_at >= :next_end ORDER BY punched_at, id LIMIT 1))
+        ORDER BY punched_at, id');
     $statement->execute([
         'user_id' => $userId, 'previous_user' => $userId, 'next_user' => $userId,
         'window_start' => $windowStart->format(DateTimeInterface::ATOM),
@@ -397,17 +472,36 @@ function wf_ponto_month(PDO $pdo, int $userId, ?DateTimeImmutable $now = null): 
     for ($date = $windowStart; $date < $windowEnd; $date = $date->modify('+1 day')) {
         $days[$date->format('Y-m-d')] = ['date' => $date, 'marks' => [], 'seconds' => 0, 'day_off' => false, 'in_month' => $date >= $monthStart && $date <= $monthEnd];
     }
+    $notes = wf_ponto_notes($pdo, $userId, $windowStart->format('Y-m-d'), $windowEnd->format('Y-m-d'));
+    foreach ($notes as $date => $note) {
+        $days[$date]['note'] = $note['note'];
+        $days[$date]['note_id'] = (string) $note['id'];
+    }
     $entry = null;
+    $entryPosition = null;
     while ($row = $statement->fetch(PDO::FETCH_ASSOC)) {
         $at = (new DateTimeImmutable($row['punched_at']))->setTimezone($timezone);
         $isOpen = in_array($row['is_open'], [true, 1, '1', 't'], true);
         $key = $at->format('Y-m-d');
         if (isset($days[$key])) {
-            $days[$key]['marks'][] = ['id' => (string) $row['id'], 'type' => $isOpen ? 'entrada' : 'saida', 'at' => $at, 'adjusted' => in_array($row['adjusted'], [true, 1, '1', 't'], true)];
+            $days[$key]['marks'][] = [
+                'id' => (string) $row['id'], 'type' => $isOpen ? 'entrada' : 'saida', 'at' => $at,
+                'adjusted' => in_array($row['adjusted'], [true, 1, '1', 't'], true),
+                'manual' => in_array($row['manual'], [true, 1, '1', 't'], true),
+                'origin_ip' => $row['origin_ip'], 'origin_device' => $row['origin_device'], 'period_seconds' => null,
+            ];
         }
         if ($isOpen) {
             $entry = $at;
+            $entryPosition = isset($days[$key]) ? [$key, array_key_last($days[$key]['marks'])] : null;
         } elseif ($entry !== null) {
+            $duration = $at->getTimestamp() - $entry->getTimestamp();
+            if ($entryPosition !== null) {
+                $days[$entryPosition[0]]['marks'][$entryPosition[1]]['period_seconds'] = $duration;
+            }
+            if (isset($days[$key])) {
+                $days[$key]['marks'][array_key_last($days[$key]['marks'])]['period_seconds'] = $duration;
+            }
             $cursor = max($entry, $windowStart);
             $end = min($at, $windowEnd);
             while ($cursor < $end) {

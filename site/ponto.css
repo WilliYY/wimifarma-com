@@ -54,22 +54,53 @@
 .wf-ponto-feedback.is-ok { color: #07543c; background: #daf5e9; }
 .wf-ponto-feedback.is-error { color: #962436; background: #ffe9ed; }
 .wf-ponto-shortcut {
+    position: relative;
     min-width: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 8px 20px;
-    padding: 14px 18px;
-    background: var(--paper);
-    border-radius: 9px;
-    box-shadow: 0 6px 24px #0f294821;
+    gap: 6px 16px;
+    padding: 16px 20px;
+    background: linear-gradient(110deg, #fff, #eef7ff);
+    border-radius: 14px;
+    border: 1px solid #a4d6ff;
+    border-left: 6px solid var(--blue);
+    box-shadow: 0 6px 24px #0f294829;
 }
 .wf-ponto-shortcut-heading { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.wf-ponto-shortcut h2 { font-size: 1.18rem; }
-.wf-ponto-link { color: var(--blue); font-size: .9rem; font-weight: 650; text-underline-offset: 3px; }
+.wf-ponto-shortcut h2 { display: flex; align-items: center; gap: 8px; font-size: 1.42rem; letter-spacing: -.04em; }
+.wf-ponto-shortcut h2 svg { color: var(--blue); }
+.wf-ponto-shortcut .wf-ponto-link { color: var(--blue); font-size: 1rem; font-weight: 650; text-underline-offset: 3px; }
 .wf-ponto-shortcut .wf-ponto-form { grid-column: 2; grid-row: 1 / 3; }
-.wf-ponto-shortcut .wf-ponto-feedback { grid-column: 1 / -1; grid-row: 3; }
+.wf-ponto-shortcut .wf-ponto-form button { min-height: 52px; font-size: 1.1rem; box-shadow: 0 4px 10px #105bc52b; }
+.wf-ponto-shortcut .wf-ponto-feedback { grid-column: 1 / -1; grid-row: 4; }
 .wf-ponto-shortcut .wf-ponto-state { grid-row: 2; }
+.wf-ponto-source, .wf-ponto-today-note { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.wf-ponto-source { color: var(--muted); font-size: .86rem; }
+.wf-ponto-today-note { color: #604010; border-radius: 8px; padding: 8px 12px; background: #fff2cb; white-space: pre-wrap; }
+.wf-ponto-today-note strong { margin-right: 6px; }
+.wf-ponto-shortcut:has(.ponto-undo) .wf-ponto-form { padding-right: 52px; }
+.wf-ponto-shortcut .ponto-undo { grid-column: 1 / -1; margin: 0; }
+.wf-ponto-shortcut .ponto-undo:not([open]) { position: absolute; grid-column: auto; top: 0; right: 0; }
+.wf-ponto-shortcut .ponto-undo summary {
+    position: absolute;
+    right: 18px;
+    top: 23px;
+    display: grid;
+    place-items: center;
+    list-style: none;
+    padding: 0;
+    width: 40px;
+    height: 40px;
+    font: 26px/1 "Segoe UI", sans-serif;
+    color: #963243;
+    border: 1px solid #e3a6af;
+    background: #fff4f5;
+}
+.wf-ponto-shortcut .ponto-undo summary::-webkit-details-marker { display: none; }
+.wf-ponto-shortcut .ponto-undo summary:hover { background: #ffe4e8; }
+.wf-ponto-shortcut .ponto-undo form { border-top: 1px solid var(--line); }
+.wf-ponto-shortcut .ponto-text-button { cursor: pointer; background: none; border: 0; color: var(--blue); font: inherit; font-weight: 650; padding: 10px; }
 .wf-ponto-page {
     margin: 0;
     --accent: #1673dc;
@@ -219,12 +250,36 @@
     text-align: left;
     font-variant-numeric: tabular-nums;
 }
-.ponto-day:nth-child(6), .ponto-day:nth-child(7) { background: var(--weekend); }
+.ponto-head > span:nth-child(6), .ponto-head > span:nth-child(7) { background: #edeaff; color: #574997; }
+.ponto-day:nth-child(6), .ponto-day:nth-child(7) { background: #f5f3ff; }
+.ponto-day:is(:nth-child(6), :nth-child(7)):not(.is-today) time { color: #6550a5; }
 .ponto-day.is-adjacent { background: #f3f6fa; color: #70839b; }
 .ponto-day.is-off { background: var(--soft-green); }
 .ponto-day.is-today { box-shadow: inset 0 0 0 2px var(--accent); background: var(--pale); }
 .ponto-day:hover { background: #e5f1ff; }
 .ponto-day:focus-visible { outline-offset: -3px; }
+.ponto-day.has-note::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #db8411;
+}
+.ponto-note-preview {
+    background: #fff4d5;
+    color: #764811;
+    max-width: 100%;
+    padding: 3px 7px;
+    border-radius: 5px;
+    font-size: .9em;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
 .ponto-date-line { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 2px; }
 .ponto-date-line time {
     display: grid;
@@ -261,6 +316,27 @@
     background: var(--direction);
 }
 .ponto-times sup { position: absolute; top: -.1em; color: #9b5400; }
+.ponto-duration { display: none; }
+.ponto-times .ponto-duration::before { display: none; }
+@media (min-width: 1240px) {
+    .ponto-times.paired {
+        align-items: center;
+        grid-template-columns: max-content max-content 1fr;
+        width: 100%;
+        column-gap: .64vw;
+        margin-left: 0;
+        font-size: clamp(14px, min(1.08vw, 2.35vh), 20px);
+    }
+    .paired .ponto-duration {
+        display: inline;
+        text-align: right;
+        color: var(--deep);
+        font-weight: 650;
+        font-size: .91em;
+        letter-spacing: -.03em;
+    }
+    .ponto-times.paired > span::before { margin-right: 4px; }
+}
 .ponto-count { font-size: .8em; color: var(--muted); font-weight: 600; }
 .ponto-off-label {
     display: inline-flex;
@@ -312,8 +388,16 @@
 .ponto-dialog-total strong { font-size: 1.12em; }
 .ponto-dialog .wf-ponto-feedback { margin: 10px 0; }
 .ponto-record { padding: 12px 0; border-bottom: 1px solid var(--line); }
-.ponto-record-line strong { margin-left: auto; font-size: 1.06em; }
+.ponto-record-line { flex-wrap: wrap; }
+.ponto-record-line strong { font-size: 1.06em; }
+.ponto-record-line [data-period] { margin-left: auto; color: var(--deep); background: var(--pale); padding: 3px 7px; border-radius: 6px; font-size: .9em; font-weight: 650; }
 .ponto-record small { display: block; padding: 2px 0 0 10px; color: var(--green); font-weight: 600; }
+.ponto-record [data-origin] { margin-top: 3px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
+.ponto-dialog .ponto-note-text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 10px; padding: 10px; background: #fff4d5; color: #67400d; border-radius: 8px; }
+.ponto-notes { margin-top: 12px; }
+.ponto-notes summary { cursor: pointer; color: var(--blue); font-weight: 650; padding: 8px 4px; }
+.ponto-notes textarea { width: 100%; font: inherit; color: inherit; border: 1px solid #b9cadf; border-radius: 8px; padding: 10px; resize: vertical; }
+.ponto-notes form div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .wf-ponto-page .ponto-text-button { background: transparent; padding: 6px 9px; font-weight: 650; border: 0; border-radius: 7px; color: var(--blue); }
 .wf-ponto-page .ponto-text-button:hover { background: var(--pale); }
 .ponto-dialog .ponto-edit { margin-top: 8px; flex-wrap: wrap; }
@@ -389,7 +473,10 @@
 @media (max-width: 1020px) {
     .wf-ponto-shortcut { grid-template-columns: 1fr; }
     .wf-ponto-shortcut .wf-ponto-form, .wf-ponto-shortcut .wf-ponto-feedback, .wf-ponto-shortcut .wf-ponto-state { grid-area: auto; }
-    .wf-ponto-shortcut .wf-ponto-button { width: 100%; }
+    .wf-ponto-shortcut .wf-ponto-form button { width: 100%; min-height: 46px; }
+    .wf-ponto-shortcut:has(.ponto-undo) .wf-ponto-form { padding-right: 0; }
+    .wf-ponto-shortcut:has(.ponto-undo) .wf-ponto-shortcut-heading { padding-right: 44px; }
+    .wf-ponto-shortcut .ponto-undo summary { top: 12px; right: 12px; }
     .ponto-times { margin: 0; column-gap: 7px; font-size: 13px; }
     .ponto-times > span::before { margin-right: 3px; }
     .ponto-top .ponto-wrap { gap: 12px; }
@@ -407,7 +494,7 @@
     .ponto-person select { width: auto; max-width: 42vw; }
     .ponto-toolbar { flex-wrap: wrap; padding-block: 12px; }
     .ponto-head, .ponto-week { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-    .ponto-head > span:last-child, .ponto-long, .ponto-week-bar, .ponto-times, .ponto-count { display: none; }
+    .ponto-head > span:last-child, .ponto-long, .ponto-week-bar, .ponto-times, .ponto-count, .ponto-note-preview { display: none; }
     .ponto-week-total { grid-column: 1 / -1; flex-direction: row; gap: 8px; justify-content: flex-end; padding: 4px 12px; font-size: 13px; }
     .ponto-week-total strong { font-size: 15px; }
     .ponto-week-caption { display: inline; }

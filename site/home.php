@@ -854,7 +854,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['wf_home_action'] 
 
 $homeAuthenticated = !empty($_SESSION['wf_home_authenticated']);
 $homeAction = $_POST['wf_home_action'] ?? null;
-$homePontoAction = $_SERVER['REQUEST_METHOD'] === 'POST' && in_array($homeAction, array('ponto_bater', 'ponto_desfazer', 'ponto_ajustar', 'ponto_incluir', 'ponto_folga'), true)
+$homePontoAction = $_SERVER['REQUEST_METHOD'] === 'POST' && in_array($homeAction, array('ponto_bater', 'ponto_desfazer', 'ponto_observacao', 'ponto_ajustar', 'ponto_incluir', 'ponto_folga'), true)
     ? $homeAction : '';
 if ($homePontoAction !== '' && !$homeAuthenticated) {
     http_response_code(403);
@@ -2375,6 +2375,11 @@ $homeModulePermissions['comissao'] = true;
 $modules = array_values(array_filter(
     $modules,
     static function (array $module) use ($homeModulePermissions, $homeUserIdentity, $homeUserLogin): bool {
+        // Home visibility only: module permissions and direct access stay unchanged.
+        if ($homeUserLogin !== 'adm' && in_array((string) ($module['module_key'] ?? ''), array('miauw', 'tarefa', 'notas', 'comissao', 'pedidos'), true)) {
+            return false;
+        }
+
         if (($module['username_gate'] ?? '') === 'adm' && $homeUserLogin !== 'adm') {
             return false;
         }
@@ -2384,6 +2389,10 @@ $modules = array_values(array_filter(
         }
 
         if (!empty($module['permission_optional'])) {
+            return true;
+        }
+
+        if ($homeUserLogin === 'adm') {
             return true;
         }
 
@@ -2400,7 +2409,8 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Wimifarma</title>
     <?php if ($homePonto !== null): ?>
-        <link rel="stylesheet" href="/ponto.css?v=4">
+        <link rel="stylesheet" href="/ponto.css?v=5">
+        <script src="/ponto.js?v=5" type="module"></script>
     <?php endif; ?>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
     <link rel="preload" as="image" type="image/svg+xml" fetchpriority="high" href="<?php echo wf_home_e($homeLogoUrl); ?>">
@@ -2900,9 +2910,9 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             gap: 14px;
         }
 
-        @media (min-width: 761px) {
+        @media (min-width: 901px) {
             .wf-home-quick:has(.wf-user-xp:not([hidden])):has(.wf-ponto-shortcut) {
-                grid-template-columns: minmax(0, 430px) minmax(0, 1fr);
+                grid-template-columns: minmax(0, min(37%, 430px)) minmax(0, 1fr);
             }
         }
 
@@ -3099,49 +3109,26 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
         }
 
         .wf-modules {
-            display: grid;
-            grid-template-columns: repeat(5, minmax(0, 1fr));
+            display: flex;
+            flex-wrap: wrap;
             gap: 14px;
             align-items: stretch;
-        }
-
-        .wf-modules[data-card-count="1"] {
-            grid-template-columns: minmax(0, 220px);
-        }
-
-        .wf-modules[data-card-count="2"] {
-            grid-template-columns: repeat(2, minmax(0, 220px));
-        }
-
-        .wf-modules[data-card-count="3"] {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
-
-        .wf-modules[data-card-count="4"] {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-        }
-
-        .wf-modules[data-card-count="6"] {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
-
-        .wf-modules[data-card-count="7"],
-        .wf-modules[data-card-count="8"] {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
         }
 
         .wf-card {
             --card-accent: #2563eb;
             --card-accent-soft: rgba(37, 99, 235, 0.1);
             position: relative;
-            min-height: 178px;
+            flex: 1 1 calc(20% - 14px);
+            min-width: 0;
+            min-height: 144px;
             display: grid;
-            grid-template-rows: auto auto minmax(2.9em, 1fr) auto;
-            gap: 9px;
+            grid-template-rows: auto minmax(2.4em, 1fr) auto;
+            gap: 10px;
             overflow: hidden;
             padding: 17px 17px 15px;
             border: 1px solid rgba(203, 213, 225, 0.84);
-            border-radius: 8px;
+            border-radius: 14px;
             background:
                 linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.94)),
                 rgba(255, 255, 255, 0.94);
@@ -3225,7 +3212,7 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             background:
                 linear-gradient(rgba(255, 253, 237, 0.95), rgba(255, 253, 237, 0.95)) padding-box,
                 linear-gradient(135deg, rgba(255, 246, 199, 0.94), rgba(255, 253, 237, 0.98)) border-box;
-            padding: 16px 18px 18px;
+            padding: 8px 12px;
             box-shadow: 0 18px 38px rgba(120, 78, 6, 0.12);
         }
 
@@ -3256,29 +3243,21 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             margin: 0;
             color: #0f172a;
             font-size: clamp(1.12rem, 1.38vw, 1.35rem);
-            line-height: 1.08;
+            line-height: 1.16;
             letter-spacing: 0;
             overflow-wrap: anywhere;
         }
 
-        .wf-card p {
-            margin: 0;
-            color: #475569;
-            font-size: 0.9rem;
-            font-weight: 720;
-            line-height: 1.34;
-        }
-
         .wf-card b {
-            width: fit-content;
+            width: 100%;
             min-height: 32px;
             display: inline-flex;
             align-items: center;
-            justify-content: center;
-            border: 1px solid rgba(148, 163, 184, 0.5);
-            border-radius: 999px;
-            padding: 0 12px;
-            background: rgba(255, 255, 255, 0.72);
+            justify-content: space-between;
+            border: 1px solid var(--card-accent-soft);
+            border-radius: 8px;
+            padding: 0 10px;
+            background: var(--card-accent-soft);
             color: #0f172a;
             font-size: 0.82rem;
             font-weight: 950;
@@ -3323,6 +3302,22 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             box-shadow: 0 10px 22px rgba(22, 163, 74, 0.22);
         }
 
+        @media (min-width: 1041px) {
+            .wf-modules[data-card-count="6"] .wf-card { flex-basis: calc(33.333% - 14px); }
+            .wf-modules:is([data-card-count="7"], [data-card-count="8"], [data-card-count="11"]) .wf-card {
+                flex-basis: calc(25% - 14px);
+            }
+        }
+
+        @media (min-width: 1041px) and (max-height: 930px) {
+            .wf-header { padding: 10px 0 4px; }
+            .wf-brand { width: clamp(205px, 30vh, 280px); }
+            .wf-main { padding: 8px 0 52px; }
+            .wf-access, .wf-modules { gap: 12px; }
+            .wf-card { min-height: 128px; padding: 12px 16px; gap: 8px; }
+            .wf-card.is-xp-card { padding: 4px 10px; }
+        }
+
         @media (max-width: 1040px) {
             .wf-header-inner {
                 justify-content: center;
@@ -3340,12 +3335,8 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                 grid-row: auto;
             }
 
-            .wf-modules {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-            }
-
-            .wf-modules[data-card-count] {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
+            .wf-card {
+                flex-basis: calc(33.333% - 14px);
             }
 
             .wf-user-xp,
@@ -3427,7 +3418,6 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             }
 
             .wf-modules {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
                 gap: 10px;
             }
 
@@ -3454,8 +3444,9 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             }
 
             .wf-card {
-                min-height: 144px;
-                gap: 7px;
+                flex-basis: calc(50% - 10px);
+                min-height: 122px;
+                gap: 8px;
                 padding: 12px 11px;
                 box-shadow: 0 12px 24px rgba(15, 23, 42, 0.05);
             }
@@ -3474,17 +3465,6 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                 font-size: clamp(0.98rem, 5.5vw, 1.16rem);
                 line-height: 1.08;
                 overflow-wrap: anywhere;
-            }
-
-            .wf-card p {
-                display: -webkit-box;
-                min-height: 2.2em;
-                overflow: hidden;
-                color: #526174;
-                font-size: 0.74rem;
-                line-height: 1.18;
-                -webkit-box-orient: vertical;
-                -webkit-line-clamp: 2;
             }
 
             .wf-card b {
@@ -3524,9 +3504,6 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                 padding: 11px 10px;
             }
 
-            .wf-card p {
-                display: none;
-            }
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -3679,8 +3656,7 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                             <em class="wf-card-badge is-calm" data-wf-order-badge hidden aria-label="Pedidos aguardando chegada"></em>
                         <?php endif; ?>
                         <h2><?php echo wf_home_e($module['name']); ?></h2>
-                        <p><?php echo wf_home_e($module['description']); ?></p>
-                        <b>Abrir</b>
+                        <b>Abrir <span aria-hidden="true">&#8599;</span></b>
                     </a>
                 <?php endforeach; ?>
             </section>
