@@ -1495,7 +1495,7 @@
       return;
     }
     const row = rowById(rowId);
-    const existing = table.querySelector(`tr[data-row-id="${rowId}"]`);
+    const existing = context.existing || table.querySelector(`tr[data-row-id="${rowId}"]`);
     const visibleRows = context.visibleRows || getVisibleRows();
     const styles = context.styles || styleMap();
     if (!row) {
@@ -1522,6 +1522,12 @@
       renderTable();
       return;
     }
+    if (context.replacements) {
+      existing.insertAdjacentHTML('afterend', renderRowHtml(row, sourceIndex, styles));
+      context.replacements.push(existing.nextElementSibling);
+      existing.remove();
+      return;
+    }
     existing.outerHTML = renderRowHtml(row, sourceIndex, styles);
     const rendered = table.querySelector(`tr[data-row-id="${rowId}"]`);
     if (rendered) bindCellHover(rendered);
@@ -1539,16 +1545,25 @@
     const visibleRows = getVisibleRows();
     const styles = styleMap();
     let needsFullRender = false;
+    const tbody = table.tBodies?.[0];
+    const byId = ids.length > 1 && tbody
+      ? new Map(Array.from(tbody.rows, element => [element.dataset.rowId, element]))
+      : null;
+    const replacements = byId ? [] : null;
     ids.forEach((rowId) => {
       const row = rowById(rowId);
-      const existing = table.querySelector(`tr[data-row-id="${rowId}"]`);
+      const existing = byId ? byId.get(rowId) : table.querySelector(`tr[data-row-id="${rowId}"]`);
       const isVisible = row && visibleRows.some((item) => item.id === rowId);
       if (isVisible && !existing) {
         needsFullRender = true;
         return;
       }
-      refreshRenderedRow(rowId, { visibleRows, styles, deferFinalUpdates: true });
+      refreshRenderedRow(rowId, { visibleRows, styles, existing, replacements, deferFinalUpdates: true });
     });
+    if (replacements?.length) {
+      replacements.forEach(element => bindCellHover(element));
+      autosizeSheetInputs(replacements);
+    }
     if (needsFullRender) {
       renderTable();
       return;
@@ -1574,12 +1589,9 @@
       .join('');
     tbody.insertAdjacentHTML('beforeend', html);
     const appendedIds = new Set(addedRows.map((row) => row.id));
-    tbody.querySelectorAll('tr[data-row-id]').forEach((rowElement) => {
-      if (appendedIds.has(rowElement.dataset.rowId)) {
-        bindCellHover(rowElement);
-        autosizeSheetInputs(rowElement);
-      }
-    });
+    const appended = Array.from(tbody.rows).filter(element => appendedIds.has(element.dataset.rowId));
+    appended.forEach(element => bindCellHover(element));
+    autosizeSheetInputs(appended);
     refreshSimilarProductHighlights();
     updateRowCountBadge();
     updateSelectionClasses();
@@ -1631,8 +1643,30 @@
     });
   }
 
+  function autosizeInputs(inputs) {
+    // Reset, measure, then write. Alternating the three per cell forces a table layout each time.
+    const connected = inputs.filter(input => input.isConnected);
+    for (const input of connected) input.style.height = 'auto';
+    const heights = connected.map(input => input.value ? Math.max(42, input.scrollHeight) : 42);
+    connected.forEach((input, index) => { input.style.height = heights[index] + 'px'; });
+  }
+
   function autosizeSheetInputs(root = table) {
-    root.querySelectorAll('.sheet-input').forEach(autosizeInput);
+    const roots = Array.isArray(root) ? root : [root];
+    autosizeInputs(roots.flatMap(element => Array.from(element.querySelectorAll('.sheet-input'))));
+  }
+
+  function autosizeInFrames(inputs, job, done) {
+    const batchSize = 240;
+    let index = 0;
+    const run = () => {
+      if (job.cancelled) return;
+      autosizeInputs(inputs.slice(index, index + batchSize));
+      index += batchSize;
+      if (index < inputs.length) window.requestAnimationFrame(run);
+      else done();
+    };
+    run();
   }
 
   function scheduleColumnAutosize(columnKey) {
@@ -1645,24 +1679,9 @@
     const job = { cancelled: false };
     state.columnAutosizeJobs.set(columnKey, job);
     window.requestAnimationFrame(() => {
+      if (job.cancelled) return;
       const inputs = Array.from(table.querySelectorAll(`td.sheet-cell[data-column-key="${columnKey}"] .sheet-input`));
-      const run = (index = 0) => {
-        if (job.cancelled) return;
-        const until = performance.now() + 7;
-        let nextIndex = index;
-        while (nextIndex < inputs.length && performance.now() < until) {
-          autosizeInput(inputs[nextIndex]);
-          nextIndex += 1;
-        }
-        if (nextIndex < inputs.length) {
-          window.requestAnimationFrame(() => run(nextIndex));
-          return;
-        }
-        if (state.columnAutosizeJobs.get(columnKey) === job) {
-          state.columnAutosizeJobs.delete(columnKey);
-        }
-      };
-      run();
+      autosizeInFrames(inputs, job, () => state.columnAutosizeJobs.delete(columnKey));
     });
   }
 
@@ -1671,24 +1690,9 @@
     const job = { cancelled: false };
     state.sheetAutosizeJob = job;
     window.requestAnimationFrame(() => {
+      if (job.cancelled) return;
       const inputs = Array.from((root || table).querySelectorAll('.sheet-input'));
-      const run = (index = 0) => {
-        if (job.cancelled) return;
-        const until = performance.now() + 7;
-        let nextIndex = index;
-        while (nextIndex < inputs.length && performance.now() < until) {
-          autosizeInput(inputs[nextIndex]);
-          nextIndex += 1;
-        }
-        if (nextIndex < inputs.length) {
-          window.requestAnimationFrame(() => run(nextIndex));
-          return;
-        }
-        if (state.sheetAutosizeJob === job) {
-          state.sheetAutosizeJob = null;
-        }
-      };
-      run();
+      autosizeInFrames(inputs, job, () => { state.sheetAutosizeJob = null; });
     });
   }
 
@@ -2848,9 +2852,10 @@
       const data = await batchTask;
       const clearedStyles = historyStylesForTargets(styleTargetsFromKeys(data.clearedStyleKeys || []));
       applyRemoteStylesDeleted(data.clearedStyleKeys || []);
+      const preparedByKey = new Map(prepared.map(item => [cellKey(item.rowId, item.columnKey), item]));
       (data.cells || []).forEach((cell) => {
         const key = cellKey(cell.rowId, cell.columnKey);
-        const change = prepared.find((item) => cellKey(item.rowId, item.columnKey) === key);
+        const change = preparedByKey.get(key);
         if (!change) return;
         acknowledged.add(key);
         const row = rowById(cell.rowId);
@@ -3147,21 +3152,35 @@
 
   async function appendRows(count) {
     status('Adicionando linhas...', 'busy');
-    const data = await api('/api/rows', {
-      method: 'POST',
-      body: JSON.stringify({ count, clientId })
-    });
-    const added = [];
-    data.rows.forEach((row) => {
-      if (!state.rows.some((item) => item.id === row.id)) {
-        state.rows.push(row);
-        added.push(row);
+    const confirmed = [];
+    state.pendingBatchSaves += 1;
+    try {
+      while (confirmed.length < count) {
+        const size = Math.min(200, count - confirmed.length);
+        const existing = new Set(state.rows.map(row => row.id));
+        const data = await api('/api/rows', {
+          method: 'POST',
+          body: JSON.stringify({ count: size, clientId })
+        });
+        const ids = new Set(data.rows?.map(row => row?.id));
+        if (data.rows?.length !== size || ids.size !== size ||
+            data.rows.some(row => !row?.id || existing.has(row.id))) {
+          throw new Error('Confirmação incompleta. Confira as linhas antes de tentar novamente.');
+        }
+        // The socket may already have delivered some of this batch.
+        const current = new Set(state.rows.map(row => row.id));
+        const added = data.rows.filter(row => !current.has(row.id));
+        state.rows.push(...added);
+        confirmed.push(...data.rows);
+        sortRowsByPosition();
+        rememberEventId(data.eventId);
+        appendRenderedRows(added);
       }
-    });
-    sortRowsByPosition();
-    rememberEventId(data.eventId);
-    appendRenderedRows(added);
-    return data.rows;
+      return confirmed;
+    } finally {
+      state.pendingBatchSaves -= 1;
+      updatePendingSaveStatus();
+    }
   }
 
   async function pasteMatrix(text, options = {}) {
@@ -3171,21 +3190,33 @@
     const rows = gridRows();
     const start = coordsFor(state.activeCell.rowId, state.activeCell.columnKey, rows);
     if (start.row < 0 || start.col < 0) return;
-    const neededRows = start.row + matrix.length - rows.length;
-    if (neededRows > 0 && !hasActiveViewFilter()) {
-      await appendRows(neededRows);
+    const columns = state.columns.slice(start.col);
+    if (matrix.some(line => line.length > columns.length)) {
+      throw new Error('Faltam colunas para colar a lista inteira.');
     }
-    const targetRows = gridRows();
+    // Keep the original row IDs even if another operator inserts a row while we wait.
+    const targetRows = rows.slice(start.row, start.row + matrix.length);
+    const neededRows = matrix.length - targetRows.length;
+    if (neededRows > 0) {
+      if (hasActiveViewFilter()) throw new Error('Remova o filtro para colar mais linhas.');
+      const added = await appendRows(neededRows);
+      const current = new Set(state.rows.map(row => row.id));
+      if (targetRows.some(row => !current.has(row.id)) || added.some(row => !current.has(row.id))) {
+        throw new Error('As linhas mudaram. Confira a seleção antes de colar.');
+      }
+      if (columns.some((column, index) => state.columns[start.col + index]?.key !== column.key)) {
+        throw new Error('As colunas mudaram. Confira a seleção antes de colar.');
+      }
+      for (const row of added) targetRows.push(row);
+    }
     const changes = [];
     for (let rowOffset = 0; rowOffset < matrix.length; rowOffset += 1) {
       for (let colOffset = 0; colOffset < matrix[rowOffset].length; colOffset += 1) {
-        const cell = cellAt(start.row + rowOffset, start.col + colOffset, targetRows);
-        if (!cell) continue;
-        const column = colByKey(cell.columnKey);
-        if (!column || column.options?.computed === true) continue;
+        const column = columns[colOffset];
+        if (column.options?.computed === true) continue;
         changes.push({
-          rowId: cell.rowId,
-          columnKey: cell.columnKey,
+          rowId: targetRows[rowOffset].id,
+          columnKey: column.key,
           value: normalizePastedValue(column, matrix[rowOffset][colOffset])
         });
       }
@@ -4197,7 +4228,7 @@
       const text = event.clipboardData?.getData('text/plain') || '';
       if (!text) return;
       event.preventDefault();
-      pasteMatrix(text).catch(console.error);
+      pasteMatrix(text).catch(error => status(error.message || 'Confira a colagem antes de repetir.', 'error'));
     });
 
     document.addEventListener('copy', (event) => {
@@ -4347,9 +4378,15 @@
     });
 
     addRowsFooterButton.addEventListener('click', async () => {
-      await appendRows(20);
-      status('Sincronizado');
-      sheetWrap.scrollTo({ top: sheetWrap.scrollHeight, behavior: 'smooth' });
+      addRowsFooterButton.disabled = true;
+      try {
+        await appendRows(20);
+        sheetWrap.scrollTo({ top: sheetWrap.scrollHeight, behavior: 'smooth' });
+      } catch (error) {
+        status(error.message || 'Confira as linhas antes de tentar novamente.', 'error');
+      } finally {
+        addRowsFooterButton.disabled = false;
+      }
     });
 
     document.querySelectorAll('.paint-swatch').forEach((button) => {

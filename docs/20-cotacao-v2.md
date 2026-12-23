@@ -2,6 +2,10 @@
 
 ## Integridade da edição
 
+Ao colar uma lista maior que a grade, a tela acrescenta até 200 linhas por pedido e confere os IDs devolvidos. A colagem usa as linhas selecionadas originalmente e as confirmadas para esse operador, mesmo se outro usuário inserir linhas durante a espera. Se faltarem colunas ou um filtro esconder as linhas necessárias, a tela avisa antes de gravar. Cada lote confirmado permanece no banco. Se a expansão falhar, confira se ficaram linhas vazias antes de repetir.
+
+`POST /api/rows` aceita até 200 linhas e `POST /api/rows/insert` até 50. Quantidade inválida ou insuficiente para os dados enviados retorna 422. O Miauby pode enviar até 30 itens por cotação rápida. Acima desse limite ou se faltar o produto em algum item, a API recusa o pedido inteiro. Em urgentes e cotações rápidas, a inclusão das linhas e seu evento são uma única transação. Se a cotação rápida exigir uma coluna nova, a criação, a auditoria e o evento da coluna também entram nessa transação.
+
 Colunas, regras, estilos e a criação interna de distribuidoras usam o mesmo bloqueio transacional de eventos por cotação. Mudança, auditoria aplicável e evento usam o mesmo cliente PostgreSQL até o commit. A emissão em tempo real ocorre depois da confirmação.
 
 As duas operações em `/api/styles/batch` recusam mais de 1.000 alvos antes de gravar. O navegador divide seleções grandes em lotes sequenciais e verifica cada confirmação. Cada lote é uma transação separada. Se houver erro posterior, os lotes já confirmados permanecem aplicados. Confira a planilha antes de repetir a seleção.

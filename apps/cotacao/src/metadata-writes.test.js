@@ -135,19 +135,21 @@ for (const failure of [null, 'event', 'audit']) {
     f.sandbox.findDistributorColumnByName = () => null;
     const ensure = vm.runInContext(`${definition('ensureInternalDistributorColumn')}\nensureInternalDistributorColumn`, f.sandbox);
     if (failure) {
-      await assert.rejects(() => ensure('quote', 'Supplier', {}), new RegExp(`${failure} failed`));
+      await assert.rejects(() => withTransaction(f.sandbox.pgPool, client => ensure('quote', 'Supplier', {}, client)), new RegExp(`${failure} failed`));
       assert.ok(f.calls.includes('ROLLBACK'));
       assert.ok(!f.calls.includes('COMMIT'));
       assert.ok(!f.calls.includes('EMIT'));
       assert.equal(f.committed(), 0);
     } else {
-      const result = await ensure('quote', 'Supplier', {});
+      const result = await withTransaction(f.sandbox.pgPool, client => ensure('quote', 'Supplier', {}, client));
       assert.equal(result.created, true);
       assert.equal(result.eventId, 8);
       assert.ok(f.calls.indexOf('EVENT') < f.calls.indexOf('COMMIT'));
       assert.ok(f.calls.some(sql => sql.includes('INSERT INTO cotacao_v2_column_audit')));
       assert.ok(f.committed() > 0);
     }
+    assert.equal(f.calls.filter(sql => sql === 'BEGIN').length, 1);
+    assert.ok(!f.calls.includes('EMIT'));
     assert.match(f.calls[f.calls.indexOf('BEGIN') + 1], /pg_advisory_xact_lock/);
   });
 }
@@ -157,7 +159,7 @@ test('internal distributor reuses existing column without event, audit or emissi
   f.sandbox.INTERNAL_CLIENT_ID = 'internal';
   f.sandbox.findDistributorColumnByName = columns => columns[0];
   const ensure = vm.runInContext(`${definition('ensureInternalDistributorColumn')}\nensureInternalDistributorColumn`, f.sandbox);
-  const result = await ensure('quote', 'Supplier', {});
+  const result = await withTransaction(f.sandbox.pgPool, client => ensure('quote', 'Supplier', {}, client));
   assert.equal(result.created, false);
   assert.equal(result.eventId, null);
   assert.equal(f.committed(), 0);

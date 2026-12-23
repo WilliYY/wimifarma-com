@@ -2,6 +2,7 @@
 
 ## Home, XP e Cotação
 
+- Na planilha descartável, cole 412 produtos em uma grade de 20 linhas, confira o último produto após recarregar e teste o excesso com filtro. Simule uma inclusão concorrente e uma confirmação incompleta. Os testes de linhas estão em `public/paste-rows.test.js` e `src/row-writes.test.js` da Cotação.
 - Rode `scripts/test-ponto.php` com PostgreSQL descartável conforme [Ponto](40-ponto.md). Valide o atalho do dia, intervalo, virada da semana e observações.
 - Rode `node --test scripts/test-xp-writes.cjs scripts/test-cotacao-session-socket.cjs scripts/test-cotacao-tab-session.cjs` na raiz e os testes de autenticação dos módulos. Em `apps/xp`, rode `npm run check` e a suíte de metadados das imagens.
 - Em `apps/cotacao`, execute `npm run test:runtime`, `npm run test:frontend`, `npm run test:falteiro`, `npm run test:encomendas`, `npm run check` e `npm run typecheck`. Confira rollback de alterações de colunas, estilos e regras, divisão de lotes e captura dos rascunhos na troca de operador.

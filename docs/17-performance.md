@@ -1,5 +1,7 @@
 # 17 - Performance
 
+Na Cotação, o ajuste de altura agrupa a leitura das medidas das células antes de aplicar as novas alturas. Ao carregar a grade ou redimensionar uma coluna, cada quadro mede até 240 campos. A colagem reaproveita o índice de linhas renderizadas e localiza as confirmações por chave de célula. Para comparar desempenho, use a mesma lista de teste e confira os valores após recarregar.
+
 Na Home autenticada, as dimensões das figuras são medidas ao carregar e ao redimensionar. O movimento usa `transform`, com pausa da animação e do vídeo fora da aba ou com movimento reduzido. O perfil evita redesenhar dados iguais e suspende consultas com a aba oculta. A moldura do cartão XP usa CSS.
 
 Na trilha XP, a medição dos níveis antecede as escritas de posição. As molduras pequenas são CSS. A visualização não carrega o histórico administrativo. A preparação do perfil ADM ocorre na inicialização quando necessária, sem atualizar o cadastro a cada consulta.

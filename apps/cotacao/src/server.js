@@ -3040,7 +3040,7 @@ function renderApp(req) {
   </script>
   <script src="${BASE_PATH}/socket.io/socket.io.js"></script>
   <script src="${BASE_PATH}/product-similarity.js?v=20260828-similar-products"></script>
-  <script src="${BASE_PATH}/app.js?v=20261223-session-styles"></script>
+  <script src="${BASE_PATH}/app.js?v=20261223-rows"></script>
   <script src="/miauw/widget.js?v=20260610-miauby-video" defer></script>
 </body>
 </html>`;
@@ -3151,47 +3151,36 @@ function findDistributorColumnByName(columns, name) {
   return columns.find((column) => isDistributorColumn(column) && normalizeInternalSearch(column.label) === target) || null;
 }
 
-async function ensureInternalDistributorColumn(quoteId, supplierName, actor) {
-  const { column: visibleColumn, columns, created, event } = await withTransaction(pgPool, async (client) => {
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quoteId}`]);
-    let columns = await visibleColumns(quoteId, client);
-    let column = findDistributorColumnByName(columns, supplierName);
-    if (column) {
-      return { column, columns, created: false, event: null };
-    }
+async function ensureInternalDistributorColumn(quoteId, supplierName, actor, client) {
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quoteId}`]);
+  let columns = await visibleColumns(quoteId, client);
+  let column = findDistributorColumnByName(columns, supplierName);
+  if (column) {
+    return { column, columns, created: false, eventId: null };
+  }
 
-    const distributors = columns.filter(isDistributorColumn);
-    const anchorKey = distributors.length ? distributors[distributors.length - 1].key : '';
-    column = await addDistributorColumn(quoteId, anchorKey, 'after', supplierName, client);
-    columns = await visibleColumns(quoteId, client);
-    const visibleColumn = columns.find((item) => item.key === column.key) || column;
-    await logColumnAudit({
-      quoteId,
-      columnKey: visibleColumn.key,
-      action: 'create_internal',
-      after: visibleColumn,
-      user: actor,
-      clientId: INTERNAL_CLIENT_ID,
-      db: client
-    });
-    const event = await appendEvent({
-      quoteId,
-      type: 'column_created',
-      columnKey: visibleColumn.key,
-      payload: { column: visibleColumn, columns, source: 'miauby_cotacao_rapida' },
-      user: actor,
-      clientId: INTERNAL_CLIENT_ID,
-      db: client
-    });
-    return { column: visibleColumn, columns, created: true, event };
+  const distributors = columns.filter(isDistributorColumn);
+  const anchorKey = distributors.length ? distributors[distributors.length - 1].key : '';
+  column = await addDistributorColumn(quoteId, anchorKey, 'after', supplierName, client);
+  columns = await visibleColumns(quoteId, client);
+  const visibleColumn = columns.find((item) => item.key === column.key) || column;
+  await logColumnAudit({
+    quoteId,
+    columnKey: visibleColumn.key,
+    action: 'create_internal',
+    after: visibleColumn,
+    user: actor,
+    clientId: INTERNAL_CLIENT_ID,
+    db: client
   });
-  if (!created) return { column: visibleColumn, columns, created: false, eventId: null };
-  io.to(`quote:${quoteId}`).emit('columns:changed', {
+  const event = await appendEvent({
+    quoteId,
     type: 'column_created',
-    column: visibleColumn,
-    columns,
-    eventId: Number(event.id),
-    clientId: INTERNAL_CLIENT_ID
+    columnKey: visibleColumn.key,
+    payload: { column: visibleColumn, columns, source: 'miauby_cotacao_rapida' },
+    user: actor,
+    clientId: INTERNAL_CLIENT_ID,
+    db: client
   });
   return { column: visibleColumn, columns, created: true, eventId: Number(event.id) };
 }
@@ -4049,19 +4038,23 @@ app.post(`${BASE_PATH}/api/internal/urgentes`, requireInternalToken, asyncRoute(
     quantidade: '1',
     categoria
   };
-  const rows = await addRows(quote.id, 1, [rowValues]);
   const actor = internalActor(req.body);
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'rows_added',
-    payload: {
-      rows,
-      source: 'miauby_urgente',
-      produto,
-      observacao
-    },
-    user: actor,
-    clientId: INTERNAL_CLIENT_ID
+  const { rows, event } = await withTransaction(pgPool, async (client) => {
+    const rows = await addRowsInTransaction(client, quote.id, 1, [rowValues]);
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'rows_added',
+      payload: {
+        rows,
+        source: 'miauby_urgente',
+        produto,
+        observacao
+      },
+      user: actor,
+      clientId: INTERNAL_CLIENT_ID,
+      db: client
+    });
+    return { rows, event };
   });
   io.to(`quote:${quote.id}`).emit('rows:added', { rows, eventId: Number(event.id), clientId: INTERNAL_CLIENT_ID });
   await syncEncomendaRemindersForRows(quote.id, rows.map((row) => row.id), {
@@ -4096,44 +4089,53 @@ app.post(`${BASE_PATH}/api/internal/cotacoes-rapidas`, requireInternalToken, asy
   if (!items.length) {
     return res.status(422).json({ ok: false, error: 'Informe ao menos um item da cotacao rapida.' });
   }
+  if (items.length > 30) {
+    return res.status(422).json({ ok: false, error: 'Envie no maximo 30 itens por cotacao rapida.' });
+  }
+
+  const normalizedItems = items.map((item) => ({
+    produto: normalizeInternalText(item?.produto, 180),
+    categoria: normalizeInternalText(item?.categoria || 'cotacao rapida', 100) || 'cotacao rapida',
+    price: internalMoneyCell(item?.preco)
+  }));
+  if (normalizedItems.some((item) => !item.produto)) {
+    return res.status(422).json({ ok: false, error: 'Informe um produto valido em cada item da cotacao rapida.' });
+  }
 
   const quote = await getOrCreateDefaultQuote();
   const actor = internalActor(req.body);
-  const ensured = await ensureInternalDistributorColumn(quote.id, fornecedor, actor);
-  const rowValues = items
-    .slice(0, 30)
-    .map((item) => {
-      const produto = normalizeInternalText(item?.produto, 180);
-      if (!produto) return null;
-      const categoria = normalizeInternalText(item?.categoria || 'cotacao rapida', 100) || 'cotacao rapida';
-      const values = {
-        produto,
-        quantidade: '1',
-        categoria
-      };
-      const price = internalMoneyCell(item?.preco);
+  const { ensured, rows, event } = await withTransaction(pgPool, async (client) => {
+    const ensured = await ensureInternalDistributorColumn(quote.id, fornecedor, actor, client);
+    const rowValues = normalizedItems.map(({ produto, categoria, price }) => {
+      const values = { produto, quantidade: '1', categoria };
       if (price) values[ensured.column.key] = price;
       return values;
-    })
-    .filter(Boolean);
-
-  if (!rowValues.length) {
-    return res.status(422).json({ ok: false, error: 'Nenhum produto valido na cotacao rapida.' });
-  }
-
-  const rows = await addRows(quote.id, rowValues.length, rowValues);
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'rows_added',
-    payload: {
-      rows,
-      source: 'miauby_cotacao_rapida',
-      fornecedor,
-      columnKey: ensured.column.key
-    },
-    user: actor,
-    clientId: INTERNAL_CLIENT_ID
+    });
+    const rows = await addRowsInTransaction(client, quote.id, rowValues.length, rowValues);
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'rows_added',
+      payload: {
+        rows,
+        source: 'miauby_cotacao_rapida',
+        fornecedor,
+        columnKey: ensured.column.key
+      },
+      user: actor,
+      clientId: INTERNAL_CLIENT_ID,
+      db: client
+    });
+    return { ensured, rows, event };
   });
+  if (ensured.created) {
+    io.to(`quote:${quote.id}`).emit('columns:changed', {
+      type: 'column_created',
+      column: ensured.column,
+      columns: ensured.columns,
+      eventId: ensured.eventId,
+      clientId: INTERNAL_CLIENT_ID
+    });
+  }
   io.to(`quote:${quote.id}`).emit('rows:added', { rows, eventId: Number(event.id), clientId: INTERNAL_CLIENT_ID });
   await syncEncomendaRemindersForRows(quote.id, rows.map((row) => row.id), {
     user: actor,
@@ -4299,14 +4301,22 @@ app.get(`${BASE_PATH}/api/cells/:rowId/:columnKey/history`, requireApiAuth, asyn
 }));
 
 app.post(`${BASE_PATH}/api/rows`, requireApiAuth, verifyCsrf, asyncRoute(async (req, res) => {
+  if (req.body.rows !== undefined && !Array.isArray(req.body.rows)) {
+    return res.status(422).json({ ok: false, error: 'Informe uma lista de linhas valida.' });
+  }
+  const valuesList = Array.isArray(req.body.rows) ? req.body.rows : [];
+  const requestedCount = req.body.count === undefined ? valuesList.length || 1 : req.body.count;
+  const count = typeof requestedCount === 'number' || typeof requestedCount === 'string' ? Number(requestedCount) : NaN;
+  if (!Number.isInteger(count) || count < 1 || count > 200 || valuesList.length > count) {
+    return res.status(422).json({ ok: false, error: 'Informe de 1 a 200 linhas, sem exceder a quantidade solicitada.' });
+  }
   const quote = await getOrCreateDefaultQuote();
   const clientId = String(req.body.clientId || '');
-  const valuesList = Array.isArray(req.body.rows) ? req.body.rows : [];
   const { rows, event } = await withTransaction(pgPool, async (client) => {
     const insertedRows = await addRowsInTransaction(
       client,
       quote.id,
-      req.body.count || valuesList.length || 1,
+      count,
       valuesList
     );
     const insertedEvent = await appendEvent({
@@ -4329,20 +4339,25 @@ app.post(`${BASE_PATH}/api/rows`, requireApiAuth, verifyCsrf, asyncRoute(async (
 }));
 
 app.post(`${BASE_PATH}/api/rows/insert`, requireApiAuth, verifyCsrf, asyncRoute(async (req, res) => {
-  const quote = await getOrCreateDefaultQuote();
+  const requestedCount = req.body.count === undefined ? 1 : req.body.count;
+  const count = typeof requestedCount === 'number' || typeof requestedCount === 'string' ? Number(requestedCount) : NaN;
+  if (!Number.isInteger(count) || count < 1 || count > 50) {
+    return res.status(422).json({ ok: false, error: 'Informe de 1 a 50 linhas para inserir.' });
+  }
   const clientId = String(req.body.clientId || '');
   const anchorRowId = String(req.body.anchorRowId || '');
   if (!isUuid(anchorRowId)) {
     return res.status(422).json({ ok: false, error: 'Linha de referencia invalida.' });
   }
   const placement = String(req.body.placement || 'below') === 'above' ? 'above' : 'below';
+  const quote = await getOrCreateDefaultQuote();
   const { result, event } = await withTransaction(pgPool, async (client) => {
     const insertedResult = await insertRowsAtInTransaction(
       client,
       quote.id,
       anchorRowId,
       placement,
-      req.body.count || 1
+      count
     );
     if (insertedResult.anchorMissing) return { result: insertedResult, event: null };
     const insertedEvent = await appendEvent({
