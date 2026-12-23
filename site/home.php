@@ -10,7 +10,7 @@ $publicHosts = array('wimifarma.com', 'www.wimifarma.com');
 $isPublicHost = in_array($hostName, $publicHosts, true);
 $baseUrl = $isPublicHost ? 'https://wimifarma.com' : '';
 $homeLogoUrl = wf_home_asset('assets/img/logo-wimifarma-home-animated.svg') . '?v=20260609-logo-animada-use';
-$homeLoginLogoUrl = $homeLogoUrl;
+$homeLoginLogoUrl = wf_home_asset('assets/img/logo-wimifarma-opala.webp');
 $homeLoginPromoVideoUrl = wf_home_asset('assets/video/login-redirecionado.mp4') . '?v=20260601-login-redirect';
 $homeLoginPromoUrl = 'https://wimifarma.com.br';
 $homeLoginError = '';
@@ -897,8 +897,8 @@ if (!$homeAuthenticated):
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Entrar - Wimifarma</title>
+    <link rel="preload" as="image" type="image/webp" fetchpriority="high" href="<?php echo wf_home_e($homeLoginLogoUrl); ?>">
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
-    <link rel="preload" as="image" type="image/svg+xml" fetchpriority="high" href="<?php echo wf_home_e($homeLoginLogoUrl); ?>">
     <style>
         * {
             box-sizing: border-box;
@@ -1059,7 +1059,7 @@ if (!$homeAuthenticated):
         .wf-login-logo {
             width: min(432px, 76vw);
             height: auto;
-            aspect-ratio: 1024 / 400;
+            aspect-ratio: 528 / 200;
             max-height: 116px;
             display: block;
             object-fit: contain;
@@ -1968,7 +1968,7 @@ if (!$homeAuthenticated):
                 <i style="--clr:#ff0057;" aria-hidden="true"></i>
                 <i style="--clr:#fffd44;" aria-hidden="true"></i>
                 <div class="wf-login-card">
-                    <img class="wf-login-logo" src="<?php echo wf_home_e($homeLoginLogoUrl); ?>" alt="Wimifarma" width="1024" height="400" decoding="sync" fetchpriority="high">
+                    <img class="wf-login-logo" src="<?php echo wf_home_e($homeLoginLogoUrl); ?>" alt="Wimifarma" width="528" height="200" decoding="sync" fetchpriority="high">
                     <span class="wf-login-only">Apenas funcion&aacute;rios</span>
                     <h1 class="wf-login-title">Login</h1>
                     <?php if ($homeLoginError !== ''): ?>
@@ -2001,7 +2001,7 @@ if (!$homeAuthenticated):
         </div>
         <div class="wf-login-footer-content">
             <div class="wf-login-footer-brand">
-                <img class="wf-login-footer-logo" src="<?php echo wf_home_e($homeLoginLogoUrl); ?>" alt="Wimifarma" width="1024" height="400" decoding="async">
+                <img class="wf-login-footer-logo" src="<?php echo wf_home_e($homeLogoUrl); ?>" alt="Wimifarma" width="1024" height="400" decoding="async">
                 <p>Atendimento local pelo WhatsApp para medicamentos, Farmacia Popular e entrega.</p>
                 <a class="wf-login-whatsapp" href="https://wa.me/5544984134971" target="_blank" rel="noopener">
                     <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
