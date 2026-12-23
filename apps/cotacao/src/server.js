@@ -1303,12 +1303,6 @@ async function seedColumns(quoteId) {
                                   THEN EXCLUDED.position
                                   ELSE cotacao_v2_columns.position
                                 END,
-                     width = CASE
-                               WHEN EXCLUDED.locked
-                                 OR COALESCE((EXCLUDED.options->>'fixed')::boolean, false)
-                               THEN EXCLUDED.width
-                               ELSE cotacao_v2_columns.width
-                             END,
                      locked = EXCLUDED.locked,
                      options = CASE
                                  WHEN EXCLUDED.locked

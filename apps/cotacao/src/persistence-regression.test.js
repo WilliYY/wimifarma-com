@@ -13,6 +13,25 @@ function loadFunction(name, dependencies) {
   return vm.runInNewContext(`${source.slice(start, stop)}\n${name}`, dependencies);
 }
 
+test('column initialization sets default widths only when a column is first created', async () => {
+  const inserted = new Map();
+  const seedColumns = loadFunction('seedColumns', {
+    pgPool: {
+      async query(sql, values) {
+        if (!sql.includes('INSERT INTO cotacao_v2_columns')) return;
+        const [insert, conflict] = sql.split(/ON CONFLICT/i);
+        assert.match(insert, /\bwidth\b/i);
+        assert.doesNotMatch(conflict, /\bwidth\s*=/i, 'a restart must keep the saved width');
+        inserted.set(values[1], values[5]);
+      }
+    },
+    normalizeColumnOrder: async () => {}
+  });
+  await seedColumns('quote');
+  assert.equal(inserted.get('categoria'), 210);
+  assert.equal(inserted.get('fornecedor_1'), 150);
+});
+
 function database() {
   const calls = [];
   const client = {

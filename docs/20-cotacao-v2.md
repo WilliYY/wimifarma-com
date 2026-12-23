@@ -2,6 +2,8 @@
 
 ## Grade e navegação
 
+A largura padrão vale na criação de cada coluna. Reiniciar o serviço preserva as larguras ajustadas, inclusive em EAN, Produto, Quantidade, Categoria e Ganhador.
+
 A planilha nova começa com cinco linhas. Na abertura de uma planilha existente, permanecem visíveis os dados, a formatação e até cinco linhas vazias no fim. As linhas excedentes continuam no banco com os mesmos IDs. **Adicionar 5 linhas** e a colagem reaproveitam as vazias disponíveis no final. Com filtros, a extensão manual mantém as linhas novas visíveis. Uma edição recebida de outra aba revela a linha correspondente.
 
 As letras das colunas e o número original da linha formam o endereço da seleção. A barra exibe o conteúdo da célula. Clique para selecionar, use F2 ou clique duas vezes para editar. Ctrl+F pesquisa na planilha. Fonte e tamanho são preferências visuais do navegador. Não grave dados da planilha ou rascunhos no armazenamento do navegador.
