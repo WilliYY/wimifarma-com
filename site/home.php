@@ -131,8 +131,9 @@ function wf_home_core_pdo(): ?PDO
     }
 }
 
-function wf_home_core_user_identity(string $username): ?array
+function wf_home_core_user_identity(string $username, ?bool &$unavailable = null): ?array
 {
+    $unavailable = false;
     $username = wf_home_normalize_core_username($username);
     if ($username === '' || !preg_match('/^[a-z0-9._@-]{1,80}$/', $username)) {
         return null;
@@ -140,6 +141,7 @@ function wf_home_core_user_identity(string $username): ?array
 
     $pdo = wf_home_core_pdo();
     if (!$pdo) {
+        $unavailable = true;
         return null;
     }
 
@@ -154,6 +156,7 @@ function wf_home_core_user_identity(string $username): ?array
         $stmt->execute(array($username));
         $row = $stmt->fetch();
     } catch (Throwable $error) {
+        $unavailable = true;
         return null;
     }
 
@@ -479,6 +482,14 @@ function wf_home_redirect(string $path = '/'): void
     exit;
 }
 
+function wf_home_expired_form(bool $ponto = false): never
+{
+    // Never carry a password, punch, adjustment or other POST into the next session.
+    $_SESSION['wf_expired_form'] = $ponto ? 'ponto' : 'acesso';
+    header('Location: ' . wf_home_url('/'), true, 303);
+    exit;
+}
+
 function wf_home_bubble_style(int $index): string
 {
     $size = 1.45 + (mt_rand(0, 500) / 100);
@@ -748,12 +759,30 @@ session_set_cookie_params(array(
     'samesite' => 'Lax',
 ));
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
+wf_home_start_session();
 
 if (!isset($_SESSION['wf_home_csrf']) || !is_string($_SESSION['wf_home_csrf'])) {
     $_SESSION['wf_home_csrf'] = bin2hex(random_bytes(16));
+}
+
+$homeRefresh = $_SERVER['REQUEST_METHOD'] === 'HEAD' && isset($_SERVER['HTTP_X_WF_HOME_SESSION']);
+if ($homeRefresh && (empty($_SESSION['wf_home_authenticated'])
+    || !hash_equals($_SESSION['wf_home_csrf'], (string) $_SERVER['HTTP_X_WF_HOME_SESSION']))) {
+    http_response_code(401);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_SESSION['wf_expired_form'])) {
+    $expiredPonto = $_SESSION['wf_expired_form'] === 'ponto';
+    unset($_SESSION['wf_expired_form']);
+    if (empty($_SESSION['wf_home_authenticated'])) {
+        $homeLoginError = $expiredPonto
+            ? 'Sua sessão expirou. O Ponto não foi alterado. Entre e tente novamente.'
+            : 'Sua sessão expirou. Entre novamente.';
+    } else {
+        $homeSwitchPanelOpen = true;
+        $homeSwitchError = 'A conta mudou em outra aba. Confira o usuário antes de continuar.';
+    }
 }
 
 $homeShouldTrackVisitor = wf_home_should_track_visitor_counter();
@@ -778,7 +807,7 @@ $homeCounterStatus = $homeVisitorCount > 0
     ? 'contagem anonima'
     : 'aguardando primeiro acesso humano';
 
-if (isset($_GET['sair'])) {
+if (!$homeRefresh && isset($_GET['sair'])) {
     $_SESSION = array();
     wf_home_sso_clear(wf_home_is_https());
     wf_home_clear_module_session_cookies();
@@ -791,13 +820,13 @@ if (isset($_GET['sair'])) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['wf_home_action'] ?? '') === 'login') {
-    $postedCsrf = (string) ($_POST['wf_home_csrf'] ?? '');
+    $postedCsrf = $_POST['wf_home_csrf'] ?? null;
     $user = trim((string) ($_POST['username'] ?? ''));
     $password = (string) ($_POST['password'] ?? '');
     $coreUser = null;
 
-    if (!hash_equals((string) $_SESSION['wf_home_csrf'], $postedCsrf)) {
-        $homeLoginError = 'Sessao expirada. Atualize e tente de novo.';
+    if (!is_string($postedCsrf) || !hash_equals($_SESSION['wf_home_csrf'], $postedCsrf)) {
+        wf_home_expired_form();
     } elseif (($waitSeconds = wf_home_login_wait_seconds($user)) > 0) {
         $waitMinutes = max(1, (int) ceil($waitSeconds / 60));
         $homeLoginError = 'Muitas tentativas. Aguarde ' . $waitMinutes . ' minuto(s) e tente de novo.';
@@ -821,15 +850,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['wf_home_action'] 
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['wf_home_action'] ?? '') === 'switch_user') {
     $homeSwitchPanelOpen = true;
-    $postedCsrf = (string) ($_POST['wf_home_csrf'] ?? '');
+    $postedCsrf = $_POST['wf_home_csrf'] ?? null;
     $switchUser = wf_home_normalize_core_username((string) ($_POST['switch_username'] ?? ''));
     $switchPassword = (string) ($_POST['switch_password'] ?? '');
     $homeSwitchSelected = $switchUser;
 
-    if (empty($_SESSION['wf_home_authenticated'])) {
-        $homeLoginError = 'Sessao expirada. Entre novamente.';
-    } elseif (!hash_equals((string) ($_SESSION['wf_home_csrf'] ?? ''), $postedCsrf)) {
-        $homeSwitchError = 'Sessao expirada. Atualize e tente de novo.';
+    if (empty($_SESSION['wf_home_authenticated']) || !is_string($postedCsrf) || !hash_equals($_SESSION['wf_home_csrf'], $postedCsrf)) {
+        wf_home_expired_form();
     } elseif ($switchUser === '' || !preg_match('/^[a-z0-9._@-]{1,80}$/', $switchUser)) {
         $homeSwitchError = 'Escolha um usuario valido.';
     } elseif (($waitSeconds = wf_home_login_wait_seconds($switchUser)) > 0) {
@@ -857,14 +884,12 @@ $homeAction = $_POST['wf_home_action'] ?? null;
 $homePontoAction = $_SERVER['REQUEST_METHOD'] === 'POST' && in_array($homeAction, array('ponto_bater', 'ponto_desfazer', 'ponto_observacao', 'ponto_ajustar', 'ponto_incluir', 'ponto_folga'), true)
     ? $homeAction : '';
 if ($homePontoAction !== '' && !$homeAuthenticated) {
-    http_response_code(403);
-    exit('Entre na sua conta para bater o ponto.');
+    wf_home_expired_form(true);
 }
 if ($homeAuthenticated && !empty($_SESSION['wf_home_user']) && is_string($_SESSION['wf_home_user'])) {
     if (empty($_SESSION['wf_home_login_nonce']) || !is_string($_SESSION['wf_home_login_nonce'])) {
         $_SESSION['wf_home_login_nonce'] = bin2hex(random_bytes(8));
     }
-    wf_home_sso_issue($_SESSION['wf_home_user'], wf_home_is_https());
 }
 
 if (!$homeAuthenticated):
@@ -2196,8 +2221,19 @@ endif;
 $homeUserLogin = $homeAuthenticated && !empty($_SESSION['wf_home_user']) && is_string($_SESSION['wf_home_user'])
     ? strtolower(trim((string) $_SESSION['wf_home_user']))
     : '';
-$homeUserIdentity = $homeUserLogin !== '' ? wf_home_core_user_identity($homeUserLogin) : null;
-if ($homeUserIdentity !== null && !wf_home_core_user_can_login_home($homeUserIdentity)) {
+$homeCoreUnavailable = false;
+$homeUserIdentity = $homeUserLogin !== '' ? wf_home_core_user_identity($homeUserLogin, $homeCoreUnavailable) : null;
+if ($homeCoreUnavailable) {
+    if ($homePontoAction !== '') {
+        $_SESSION['wf_ponto_unavailable'] = $homeUserLogin;
+        header('Location: ' . wf_home_url('/#ponto'), true, 303);
+        exit;
+    }
+    http_response_code(503);
+    header('Retry-After: 5');
+    exit('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Wimifarma</title><h1>Acesso temporariamente indisponível</h1><p>Aguarde um momento e tente novamente.</p><a href="/">Tentar novamente</a></html>');
+}
+if ($homeUserIdentity === null || !wf_home_core_user_can_login_home($homeUserIdentity)) {
     $_SESSION = array();
     wf_home_sso_clear(wf_home_is_https());
     wf_home_clear_module_session_cookies();
@@ -2208,17 +2244,25 @@ if ($homeUserIdentity !== null && !wf_home_core_user_can_login_home($homeUserIde
     session_destroy();
     wf_home_redirect('/');
 }
+wf_home_sso_issue($homeUserLogin, wf_home_is_https());
+if ($homeRefresh) {
+    http_response_code(204);
+    exit;
+}
+if (isset($_SESSION['wf_ponto_unavailable'])) {
+    if ($_SESSION['wf_ponto_unavailable'] === $homeUserLogin) {
+        $_SESSION['wf_ponto_feedback'] = [
+            'user_id' => (int) $homeUserIdentity['id'],
+            'feedback' => ['ok' => false, 'message' => 'O Ponto estava indisponível. Nada foi alterado. Confira a conta e tente novamente.'],
+        ];
+    }
+    unset($_SESSION['wf_ponto_unavailable']);
+}
 $homeUserLabel = $homeUserLogin !== '' ? wf_home_logged_user_label($homeUserLogin) : '';
 $homePontoPage = ($_GET['ponto'] ?? null) === '1';
 $homePonto = null;
-if (($homePontoPage || $homePontoAction !== '') && $homeUserIdentity === null) {
-    http_response_code(403);
-    exit('O ponto está disponível apenas para contas individuais ativas.');
-}
-if ($homeUserIdentity !== null) {
-    require_once __DIR__ . '/home-ponto-controller.php';
-    $homePonto = wf_home_ponto_context($homeUserIdentity, $homeUserLabel, $homePontoPage, $homePontoAction);
-}
+require_once __DIR__ . '/home-ponto-controller.php';
+$homePonto = wf_home_ponto_context($homeUserIdentity, $homeUserLabel, $homePontoPage, $homePontoAction);
 $homeShouldClearFrontendState = !empty($_SESSION['wf_home_clear_frontend_state']);
 unset($_SESSION['wf_home_clear_frontend_state']);
 $homeSwitchUsers = wf_home_core_active_users();
@@ -4140,9 +4184,21 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                 }
             }
 
-            function fetchEndpoint(index) {
+            var nextSessionCheck = 0;
+            var sessionChanged = false;
+            function fetchEndpoint(index, unauthorized) {
                 if (index >= endpoints.length) {
                     hide();
+                    if (unauthorized === endpoints.length && Date.now() >= nextSessionCheck) {
+                        nextSessionCheck = Date.now() + 60000;
+                        return fetch('/', {
+                            method: 'HEAD', credentials: 'same-origin', cache: 'no-store', redirect: 'manual',
+                            headers: { 'X-WF-Home-Session': <?php echo json_encode($_SESSION['wf_home_csrf']); ?> }
+                        }).then(function (response) {
+                            if (response.status === 204) return fetchEndpoint(0, 0);
+                            if (response.status === 401 || response.type === 'opaqueredirect') sessionChanged = true;
+                        }).catch(function () {});
+                    }
                     return Promise.resolve();
                 }
 
@@ -4154,7 +4210,10 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                         'X-Wimifarma-Home-User': currentHomeUser
                     }
                 }).then(function (response) {
-                    if (response.status === 401 || response.status === 403 || response.status === 404) {
+                    if (response.status === 401) {
+                        return fetchEndpoint(index + 1, unauthorized + 1);
+                    }
+                    if (response.status === 403 || response.status === 404) {
                         return fetchEndpoint(index + 1);
                     }
                     if (!response.ok) {
@@ -4173,11 +4232,11 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             }
 
             function load() {
-                if (loading || document.hidden) {
+                if (loading || document.hidden || sessionChanged) {
                     return;
                 }
                 loading = true;
-                fetchEndpoint(0).finally(function () {
+                fetchEndpoint(0, 0).finally(function () {
                     loading = false;
                 });
             }

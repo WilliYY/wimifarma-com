@@ -2,6 +2,8 @@
 
 ## Sessão da planilha e atualizações
 
+Em caso de timeout, erro do serviço ou resposta ilegível ao consultar a Home, a Cotação retorna 503, mantém o estado da sessão e não autoriza a operação. Uma recusa de autenticação continua bloqueando a aba. O HTML protegido usa `no-store`. Após uma desconexão pelo servidor, a aba só reconecta depois de confirmar identidade e CSRF. O link do aviso de expiração abre a Home em outra aba e mantém os rascunhos na anterior.
+
 A autenticação distingue o login direto da sessão iniciada pela Home. A sessão antiga sem origem identificada precisa de novo login se não houver SSO válido. A conexão em tempo real revalida sessão, acesso e identidade. Eventos inválidos e falhas de presença são tratados na conexão.
 
 A aba consulta `GET /cotacao/api/session` com o CSRF que já possui ao recuperar foco e a cada 30 segundos enquanto visível. A resposta indica o operador e a validade do CSRF. Mudança de identidade ou sessão inválida interrompe a edição e fecha o socket. Os rascunhos ficam disponíveis para copiar no aviso da aba. Não recarregue antes de preservar a digitação pendente. Uma falha transitória de rede não comprova mudança de usuário.

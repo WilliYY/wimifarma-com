@@ -118,7 +118,7 @@ services:
       - wimifarma-com-network
 
   wimifarma-cotacao-db:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     container_name: wimifarma-cotacao-db
     restart: unless-stopped
     environment:
@@ -126,7 +126,12 @@ services:
       POSTGRES_USER: wimifarma_cotacao
       POSTGRES_PASSWORD: ${COTACAO_POSTGRES_PASSWORD:-wimifarma_cotacao_dev_pass}
     volumes:
-      - ./cotacao-data/postgres:/var/lib/postgresql/data
+      # Require explicit preparation so a 17 checkout cannot silently open an empty sheet.
+      - type: bind
+        source: ./cotacao-data/pg19
+        target: /var/lib/postgresql
+        bind:
+          create_host_path: false
     networks:
       - wimifarma-com-network
 

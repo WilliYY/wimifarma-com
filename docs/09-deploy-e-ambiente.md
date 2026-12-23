@@ -1,5 +1,14 @@
 # 09 - Deploy e ambiente
 
+## PostgreSQL 19 da Cotação
+
+Apenas o banco `wimifarma-cotacao-db` usa `postgres:19-alpine`. O Compose monta `./cotacao-data/pg19` em `/var/lib/postgresql`, com dados em `19/docker`. O diretório precisa existir. Essa verificação evita abrir uma planilha vazia numa instalação anterior. Em instalação nova, crie o diretório vazio com acesso para o usuário postgres da imagem. Para migrar, siga estas etapas.
+
+1. Valide as credenciais pelo preflight. Confirme o fim da edição e dos salvamentos. Preserve a imagem anterior, a montagem `cotacao-data/postgres` e uma cópia externa ao checkout com acesso restrito. Registre a versão, as extensões, as sequências e os dados de todas as tabelas.
+2. Gere um `pg_dump -Fc` do 17. Restaure com `pg_restore --exit-on-error --single-transaction` no 19 isolado, sem portas publicadas, com a mesma conta, banco e codificação. Use um diretório novo e o caminho da versão 19. Valide o serviço, os índices, as sequências e o conteúdo de cada tabela. Nunca abra os arquivos da versão 17 com os binários da 19.
+3. Interrompa somente o aplicativo da Cotação, confira que os dados continuam iguais aos da cópia e que não há outros escritores. Qualquer diferença exige nova cópia e restauração antes da troca. Pare o banco de preparação antes de montar seu diretório no serviço oficial. Recrie apenas o banco e o aplicativo da Cotação. Valide a conexão, as rotas, os dados e um novo dump com ferramentas da versão 19.
+4. Antes de novas gravações, o retorno usa o checkout anterior, a imagem preservada e a montagem intacta do 17. Se houver gravações na versão 19, interrompa a troca e reconcilie os dados antes de retornar. Nunca substitua o banco por um snapshot anterior sem essa conferência.
+
 ## Preflight das credenciais em produção
 
 Antes de recriar serviços em produção, executar `set -o pipefail` e `docker compose config --format json | python3 scripts/check-production-compose.py` no VPS. O preflight valida a configuração efetiva do MySQL, do WordPress e da Comissão. Ele mostra somente os nomes das variáveis com problema. Não salvar a saída de `docker compose config` em log ou arquivo compartilhado, pois ela contém os segredos resolvidos.

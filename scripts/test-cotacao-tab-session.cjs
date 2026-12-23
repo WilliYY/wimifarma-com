@@ -96,6 +96,28 @@ test('Cotacao: falhas transitorias nao afirmam troca de usuario nem apagam rascu
   assert.equal(h.state.sessionInvalid, undefined);
 });
 
+test('Cotacao: conexão interrompida só é retomada após confirmar a mesma sessão', async () => {
+  const h = fixture();
+  let connections = 0;
+  Object.assign(h.socket, { disconnected: true, active: false, connect() { connections++; } });
+  h.context.socketConnect();
+  h.response(503, {});
+  await h.events['window:online']();
+  assert.equal(connections, 0);
+  h.response(200, { ok: true, userId: 1, csrfValid: true });
+  await h.intervals[0].callback();
+  assert.equal(connections, 1);
+  h.socket.active = true;
+  await h.events['window:focus']();
+  assert.equal(connections, 1);
+  h.socket.active = false;
+  h.response(401, {});
+  await h.events.visibilitychange();
+  assert.equal(connections, 1);
+  assert.equal(h.state.sessionInvalid, true);
+  assert.equal(h.body.children[0].children.at(-1).target, '_blank');
+});
+
 test('Cotacao: foco e retorno a aba verificam identidade; heartbeat de 30s so opera visivel', async () => {
   const h = fixture();
   h.context.socketConnect();

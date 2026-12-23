@@ -1,5 +1,13 @@
 # 11 - Seguranca
 
+## Inatividade e computadores compartilhados
+
+O cookie `WFHOME` vale para a sessão do navegador. A Home separa seus arquivos PHP em diretório privado fora do site, com modo 0700, e usa modo estrito. Após 30 dias sem visita à Home, o acesso exige autenticação. Sair, trocar de operador ou desativar a conta invalida o acesso anterior. O navegador pode restaurar cookies de sessão quando reabre as abas. Use **Sair** para encerrar o acesso no computador compartilhado.
+
+O SSO dos módulos continua assinado e tem validade própria, por padrão de oito horas. Quando as duas fontes do perfil XP recusam a sessão, a Home pode renovar o SSO por `HEAD /` com `X-WF-Home-Session` da própria página. A Home confere sessão, CSRF, usuário ativo e perfil. Uma aba antiga não pode renovar a sessão de outra pessoa. A Home distingue conta desativada de falha temporária do core e responde 503 quando não consegue verificar o acesso.
+
+Formulário vencido nunca executa a ação. A resposta 303 volta à Home por GET com aviso único. Atualizar a página não deve repetir o envio. As verificações de permissão do Ponto continuam obrigatórias.
+
 ## XP e Cotação
 
 O monitoramento público do XP retorna apenas o estado do serviço. Estatísticas de vendas, pontuação e usuários ficam no diagnóstico protegido com autenticação da conta mestre. A auditoria local acompanha a venda, o cancelamento e a inativação na mesma transação.

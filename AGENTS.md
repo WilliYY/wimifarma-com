@@ -46,6 +46,9 @@ Para tarefas de arquitetura, banco, APIs, autenticacao, permissoes, seguranca, d
 
 ## Contexto atual
 
+- A Home usa sessão PHP exclusiva do navegador, com diretório privado fora do site e retenção de até 30 dias sem visita. Preserve a troca de usuário, o logout, a revalidação da conta ativa e o CSRF. Formulários vencidos voltam por 303 sem reenviar operações. Consulte `docs/11-seguranca.md`.
+- A Cotação usa PostgreSQL 19 em `cotacao-data/pg19` com montagem em `/var/lib/postgresql`. Antes de subir a versão nova em outra instalação, prepare o diretório e restaure os dados conforme `docs/09-deploy-e-ambiente.md`. Preserve o diretório 17 para recuperação. Falhas temporárias no SSO da Cotação retornam 503 sem descartar a identidade nem autorizar a operação.
+
 - A Cotação começa com cinco linhas e oculta apenas o excesso de linhas vazias no final. Preserve itens, estilos, IDs e a seleção. Restaurar um backup mantém os vínculos dos comandos do Miauby e dos lembretes. Não exclua fisicamente as linhas ausentes. Urgentes e cotações rápidas do Miauby devem reutilizar a chave da mesma confirmação. Consulte `docs/20-cotacao-v2.md`.
 - Na Home, mantenha os ícones por módulo, o foco visível, o suporte a movimento reduzido e a ação ampliada do Ponto rápido. A apresentação do atalho não muda quem pode consultar, registrar ou ajustar batidas.
 - A Home mostra os 15 cartões sem descrição para `adm`. Para as demais contas, oculte apenas na grade `miauw`, `tarefa`, `notas`, `comissao`, `pedidos` e `xp`. Mantenha o acesso ao XP pelo perfil quando permitido. Preserve o widget, as permissões, as rotas dos módulos e a regra separada de `miauw_whatsapp`.

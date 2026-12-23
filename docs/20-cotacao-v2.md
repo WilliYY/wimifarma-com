@@ -138,6 +138,8 @@ Rotas:
 
 ## Banco de dados
 
+O serviço da Cotação usa PostgreSQL 19 em volume próprio. Antes de instalar, atualizar ou recuperar dados da versão 17, consulte [Deploy e ambiente](09-deploy-e-ambiente.md). O core de autenticação conserva seu banco separado.
+
 Postgres `wimifarma_cotacao`:
 
 - `cotacao_v2_quotes`: cotacoes ativas.

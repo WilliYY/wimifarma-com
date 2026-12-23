@@ -1,5 +1,7 @@
 # Ponto
 
+Se a conta ou o formulário mudar enquanto a página estiver aberta, o servidor recusa a ação e volta à Home com um aviso. O F5 não repete a batida. Confira a conta e os horários antes de tentar novamente.
+
 O atalho Ponto aparece ao lado do cartão do perfil na Home. O botão alterna entre **Bater entrada** e **Bater saída** a cada gravação. Para descontar um intervalo, bata a saída ao sair e a entrada ao voltar. A página **Ver meu ponto** mostra as batidas do mês e o tempo apurado. A hora da batida é definida pelo servidor e exibida no fuso `America/Sao_Paulo`.
 
 ## Calendário

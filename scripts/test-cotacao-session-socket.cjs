@@ -15,13 +15,13 @@ function functions(names, dependencies) {
   return vm.runInNewContext(`${code}\n({${names.join(',')}})`, dependencies);
 }
 
-function sessionHarness() {
+function sessionHarness(homeLookup) {
   let homeUser = null;
   let permitted = true;
   const first = { id: 1, username: 'first', role: 'user' };
   const second = { id: 2, username: 'second', role: 'user' };
   const helpers = functions(['hasHomeSsoCookie', 'regenerateWithUser', 'ensureSessionUser', 'authorizedSocketUser'], {
-    crypto, userByHomeSso: async () => homeUser,
+    crypto, userByHomeSso: homeLookup || (async () => homeUser),
     authorizedCoreSessionUser: async user => permitted ? user : null,
   });
   function request(origin = 'home', cookie = false) {
@@ -35,6 +35,109 @@ function sessionHarness() {
   }
   return { ...helpers, first, second, request, setHome(user) { homeUser = user; }, deny() { permitted = false; } };
 }
+
+function homeSsoHarness(fetch) {
+  const timers = [];
+  const helpers = functions(['hasHomeSsoCookie', 'normalizeUsername', 'homeSsoUsername', 'userByHomeSso', 'userPublic'], {
+    fetch, AbortController, HOME_SSO_INTERNAL_URL: 'http://home.test/home-sso.php', HOME_SSO_TIMEOUT_MS: 1500,
+    setTimeout(callback) { timers.push(callback); return callback; },
+    clearTimeout(callback) { timers.splice(timers.indexOf(callback), 1); },
+    corePgPool: { async query() { return { rows: [{ id: '1', username: 'first', role: 'user' }] }; } },
+  });
+  return { ...helpers, timers };
+}
+
+test('Cotacao: SSO indisponivel preserva sessao e CSRF sem autorizar escrita; recuperacao revalida', async () => {
+  for (const failure of ['network', 'timeout', 500, 503, 'json', 'payload']) {
+    let recovered = false;
+    const home = homeSsoHarness(async (_url, options) => {
+      if (!recovered) {
+        if (failure === 'network') throw new Error('network unavailable');
+        if (failure === 'timeout') {
+          home.timers[0]();
+          assert.equal(options.signal.aborted, true);
+          throw new Error('aborted');
+        }
+        if (typeof failure === 'number') return { status: failure, ok: false };
+        if (failure === 'json') return { status: 200, ok: true, json: async () => { throw new SyntaxError('invalid JSON'); } };
+        return { status: 200, ok: true, json: async () => ({ ok: false }) };
+      }
+      return { status: 200, ok: true, json: async () => ({ ok: true, username: 'first' }) };
+    });
+    const auth = sessionHarness(home.userByHomeSso);
+    const req = auth.request('home', true);
+    const session = req.session;
+    const guards = functions(['requireApiAuth'], { ensureSessionUser: auth.ensureSessionUser });
+    let writes = 0;
+    const error = await new Promise(resolve => guards.requireApiAuth(req, {
+      status() { throw new Error('Temporary failure must propagate to error handler'); },
+    }, error => { if (!error) writes++; resolve(error); }));
+    assert.equal(error.statusCode, 503, failure);
+    assert.equal(error.code, 'HOME_SSO_UNAVAILABLE');
+    assert.equal(req.session, session);
+    assert.equal(req.session.user, auth.first);
+    assert.equal(req.session.csrfToken, 'old-token');
+    assert.equal(req.session.authenticationSource, 'home');
+    assert.equal(req.regenerations, 0);
+    assert.equal(writes, 0);
+    assert.equal(home.timers.length, 0);
+    await assert.rejects(auth.authorizedSocketUser({ request: req, user: auth.first }), { statusCode: 503 });
+    assert.equal(req.session.csrfToken, 'old-token');
+    recovered = true;
+    assert.equal((await auth.ensureSessionUser(req)).id, 1);
+    assert.equal(req.session.csrfToken, 'old-token');
+    assert.equal(req.regenerations, 0);
+  }
+});
+
+test('Cotacao: SSO 401/403 invalida credenciais, cookie ausente nao consulta Home', async () => {
+  for (const status of [401, 403]) {
+    let calls = 0;
+    const home = homeSsoHarness(async () => { calls++; return { status, ok: false }; });
+    const auth = sessionHarness(home.userByHomeSso);
+    const req = auth.request('home', true);
+    assert.equal(await auth.ensureSessionUser(req), null);
+    assert.equal(req.session.user, undefined);
+    assert.equal(req.session.csrfToken, undefined);
+    assert.equal(calls, 1);
+    assert.equal(home.timers.length, 0);
+    assert.equal((await auth.ensureSessionUser(auth.request('direct'))).id, 1);
+    assert.equal(calls, 1);
+  }
+});
+
+test('Cotacao: HTML protegido nao usa cache; indisponibilidade retorna HTML ou JSON 503', () => {
+  const uses = ast.statements.filter(node => ts.isExpressionStatement(node) && ts.isCallExpression(node.expression)
+    && node.expression.expression.getText(ast) === 'app.use');
+  let headersMiddleware;
+  let errorHandler;
+  const context = { BASE_PATH: '/cotacao', console: { error() {} },
+    app: { use(callback) {
+      if (callback.length === 3) headersMiddleware = callback;
+      if (callback.length === 4) errorHandler = callback;
+    } },
+  };
+  const headerNode = uses.find(node => node.getText(ast).includes('X-Content-Type-Options'));
+  const errorNode = uses.find(node => node.getText(ast).includes("'[cotacao] request error'"));
+  vm.runInNewContext(`${headerNode.getText(ast)}\n${errorNode.getText(ast)}`, context);
+  for (const route of ['/cotacao/', '/cotacao/index.php', '/cotacao/login.php', '/cotacao/api/session']) {
+    const res = { headers: {}, setHeader(name, value) { this.headers[name] = value; },
+      status(value) { this.code = value; return this; }, type(value) { this.contentType = value; return this; },
+      send(value) { this.body = value; return this; }, json(value) { this.body = value; return this; },
+    };
+    const req = { method: 'GET', path: route };
+    headersMiddleware(req, res, () => {});
+    assert.match(res.headers['Cache-Control'], /no-store/);
+    errorHandler({ code: 'HOME_SSO_UNAVAILABLE', statusCode: 503 }, req, res, () => {});
+    assert.equal(res.code, 503);
+    assert.equal(res.headers['Retry-After'], '5');
+    if (route.includes('/api/')) assert.equal(res.body.ok, false);
+    else {
+      assert.equal(res.contentType, 'html');
+      assert.match(res.body, /href="\/cotacao\/">Tentar novamente/);
+    }
+  }
+});
 
 test('Cotacao: origem direta preservada; Home, legado e SSO invalido perdem identidade e CSRF', async () => {
   const auth = sessionHarness();

@@ -235,6 +235,7 @@
       headers['X-CSRF-Token'] = csrf;
     }
     const response = await fetch(`${basePath}${path}`, { ...options, cache: 'no-store', headers });
+    if (response.status === 401 || response.status === 419) invalidateTabSession();
     const contentType = response.headers.get('content-type') || '';
     const data = contentType.includes('application/json') ? await response.json() : await response.text();
     if (!response.ok) {
@@ -2163,7 +2164,7 @@
     updateDraftRecoveryPanel();
     const dialog = document.createElement('dialog');
     const message = document.createElement('p');
-    message.textContent = 'A sessao mudou ou expirou. Esta aba parou de editar. Copie os rascunhos abaixo antes de entrar novamente pela Home.';
+    message.textContent = 'A sessão mudou ou expirou. Confira a conta na Home e abra a Cotação novamente. Se houver rascunhos, copie-os antes de fechar esta aba.';
     dialog.appendChild(message);
     let recovery = document.getElementById('draftRecoveryPanel');
     if (!recovery) {
@@ -2177,7 +2178,9 @@
     dialog.appendChild(recovery);
     const link = document.createElement('a');
     link.href = '/';
-    link.textContent = 'Ir para a Home';
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = 'Abrir a Home em outra aba';
     dialog.appendChild(link);
     dialog.addEventListener('cancel', (event) => event.preventDefault());
     document.body.appendChild(dialog);
@@ -2221,13 +2224,20 @@
   function socketConnect() {
     if (state.sessionInvalid || state.socket || !state.quote?.id) return;
     if (!state.sessionCheckTimer) {
-      state.sessionCheckTimer = window.setInterval(() => {
-        if (document.visibilityState === 'visible') void checkTabSession();
-      }, 30000);
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') void checkTabSession();
-      });
-      window.addEventListener('focus', () => { void checkTabSession(); });
+      const resume = async (event) => {
+        if (document.visibilityState !== 'visible' || !await checkTabSession()) return;
+        // A server disconnect disables Socket.IO's automatic retry. Use only a verified session.
+        const socket = state.socket;
+        if (socket?.disconnected && !socket.active && !state.sessionInvalid) socket.connect();
+        if (event?.type === 'visibilitychange' && !state.sessionInvalid) {
+          updatePresence();
+          if (!state.editing && !hasPendingSaves()) syncEvents().catch(console.error);
+        }
+      };
+      state.sessionCheckTimer = window.setInterval(resume, 30000);
+      document.addEventListener('visibilitychange', resume);
+      window.addEventListener('focus', resume);
+      window.addEventListener('online', resume);
     }
     if (!window.io) return;
     const socket = window.io({ path: `${basePath}/socket.io` });
@@ -4356,11 +4366,6 @@
       if (document.visibilityState === 'hidden') {
         if (hasDirtyActiveEdit()) flushActiveEditAutosave().catch(console.error);
         return;
-      }
-      if (document.visibilityState === 'visible') {
-        if (state.socket && !state.socket.connected) state.socket.connect();
-        updatePresence();
-        if (!state.editing && !hasPendingSaves()) syncEvents().catch(console.error);
       }
     });
 

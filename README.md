@@ -4,6 +4,8 @@ Projeto interno da Wimifarma migrado do HostGator para VPS Ubuntu/Oracle, com Wo
 
 Estado base desta documentacao: 2026-05-10.
 
+O banco da Cotação é o PostgreSQL 19. Para instalar ou migrar a base, siga [Deploy e ambiente](docs/09-deploy-e-ambiente.md) antes de iniciar os serviços. A [sessão da Home](docs/11-seguranca.md) permanece disponível no navegador durante a inatividade. Em computador compartilhado, use **Trocar usuário** ou **Sair** ao encerrar o atendimento.
+
 Desde 2026-11-17, a Cotacao protege texto/foco durante atualizacoes, preserva rascunhos com falha para retry manual e confirma lotes por inteiro. A sincronizacao separa eventos observados do cursor confirmado, com snapshots Postgres consistentes e eventos ordenados por COMMIT. Consulte `docs/20-cotacao-v2.md` e `docs/16-testes.md` para limites, verificacoes e publicacao segura com a planilha em uso.
 
 ## Objetivo do sistema

@@ -7,6 +7,51 @@ const WF_HOME_LOGIN_PAIR_ATTEMPTS = 5;
 const WF_HOME_LOGIN_USER_ATTEMPTS = 10;
 const WF_HOME_LOGIN_IP_ATTEMPTS = 30;
 
+function wf_home_start_session(): void
+{
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        return;
+    }
+    ini_set('session.use_strict_mode', '1');
+    // The default PHP directory is also swept by other applications after 24 minutes.
+    $directory = sys_get_temp_dir() . '/wimifarma-home-sessions';
+    if ((!is_dir($directory) && !@mkdir($directory, 0700) && !is_dir($directory))
+        || is_link($directory) || !is_writable($directory) || (fileperms($directory) & 0077) !== 0) {
+        throw new RuntimeException('Diretório de sessões da Home indisponível.');
+    }
+
+    // On the first visit after deployment, migrate only a session PHP already recognizes.
+    $previous = null;
+    $id = $_COOKIE[session_name()] ?? '';
+    $legacy = session_save_path() ?: sys_get_temp_dir();
+    if (is_string($id) && preg_match('/\A[a-zA-Z0-9,-]{16,256}\z/', $id)
+        && !is_file($directory . '/sess_' . $id) && is_file($legacy . '/sess_' . $id)
+        && session_start()) {
+        if (session_id() === $id && isset($_SESSION['wf_home_csrf'])) {
+            $previous = $_SESSION;
+            session_destroy();
+        } else {
+            session_abort();
+        }
+        unset($_COOKIE[session_name()]);
+        session_id('');
+    }
+
+    session_save_path($directory);
+    ini_set('session.gc_maxlifetime', (string) (30 * 86400));
+    if (!session_start()) {
+        throw new RuntimeException('Sessão da Home indisponível.');
+    }
+    if ($previous !== null) {
+        $_SESSION = $previous;
+    }
+    if (isset($_SESSION['wf_home_last_visit']) && time() - (int) $_SESSION['wf_home_last_visit'] >= 30 * 86400) {
+        $_SESSION = [];
+        session_regenerate_id(true);
+    }
+    $_SESSION['wf_home_last_visit'] = time();
+}
+
 function wf_home_login_normalize_ip(string $value): string
 {
     $value = trim($value);

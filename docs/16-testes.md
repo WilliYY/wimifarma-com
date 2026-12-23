@@ -2,6 +2,9 @@
 
 ## Home, XP e Cotação
 
+- Em uma cópia isolada, rode `php -S 127.0.0.1:18712 -t site` e `php scripts/test-home-idle.php`. O teste envia oito formulários expirados e verifica 303, aviso único e F5. Para a sessão de dez horas, use `WF_TEST_HOME_ISOLATED=1` no cliente CLI, a mesma pasta temporária do servidor e um core de teste com a conta fictícia ativa `idle_test`. Configure um segredo SSO descartável no servidor. Nunca use sessões ou dados de produção nesse teste.
+- Rode `node --test scripts/test-cotacao-session-socket.cjs scripts/test-cotacao-tab-session.cjs` para validar erro transitório do SSO, recusa real de sessão, cache e reconexão sem reenvio de edições.
+
 - Na Cotação, valide as cinco linhas iniciais, reabertura com listas antigas, filtros, tamanho da fonte, seleção após pesquisa e recuperação de falha no histórico. No PostgreSQL descartável, restaure uma cópia e confira os IDs e vínculos com os comandos e os lembretes resolvidos. Repita uma confirmação de urgente e cotação rápida e confira a quantidade de linhas e eventos.
 - Na planilha descartável, cole 412 produtos em uma grade de 20 linhas, confira o último produto após recarregar e teste o excesso com filtro. Simule uma inclusão concorrente e uma confirmação incompleta. Os testes de linhas estão em `public/paste-rows.test.js` e `src/row-writes.test.js` da Cotação.
 - Rode `scripts/test-ponto.php` com PostgreSQL descartável conforme [Ponto](40-ponto.md). Valide o atalho do dia, intervalo, virada da semana e observações.

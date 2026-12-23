@@ -93,8 +93,12 @@ function wf_home_ponto_handle_post(?PDO $db, int $userId, bool $canAdjust, strin
 {
     $postedCsrf = $_POST['wf_home_csrf'] ?? null;
     if (!is_string($postedCsrf) || !hash_equals($csrf, $postedCsrf)) {
-        http_response_code(403);
-        exit('A página expirou. Abra o Ponto novamente.');
+        $_SESSION['wf_ponto_feedback'] = [
+            'user_id' => $userId,
+            'feedback' => ['ok' => false, 'message' => 'A página expirou. O Ponto não foi alterado. Confira a conta e tente novamente.'],
+        ];
+        header('Location: ' . wf_home_url('/#ponto'), true, 303);
+        exit;
     }
 
     $undo = $action === 'ponto_desfazer';

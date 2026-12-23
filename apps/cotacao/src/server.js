@@ -234,7 +234,8 @@ app.use((req, res, next) => {
     'Content-Security-Policy',
     "default-src 'self'; img-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; media-src 'self' blob: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self';"
   );
-  if (req.path === `${BASE_PATH}/api` || req.path.startsWith(`${BASE_PATH}/api/`)) {
+  if (req.path === BASE_PATH || [`${BASE_PATH}/`, `${BASE_PATH}/index.php`, `${BASE_PATH}/login`, `${BASE_PATH}/login.php`].includes(req.path) ||
+      req.path === `${BASE_PATH}/api` || req.path.startsWith(`${BASE_PATH}/api/`)) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
@@ -777,17 +778,23 @@ function hasHomeSsoCookie(req) {
 
 async function homeSsoUsername(req) {
   const cookie = String(req.get?.('cookie') || req.headers?.cookie || '');
-  if (!HOME_SSO_INTERNAL_URL || !hasHomeSsoCookie(req)) return null;
+  if (!hasHomeSsoCookie(req)) return null;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), HOME_SSO_TIMEOUT_MS);
   try {
+    if (!HOME_SSO_INTERNAL_URL) throw new Error('Home SSO unavailable');
     const response = await fetch(HOME_SSO_INTERNAL_URL, { headers: { cookie }, signal: controller.signal });
-    if (!response.ok) return null;
+    if (response.status === 401 || response.status === 403) return null;
+    if (!response.ok) throw new Error('Home SSO unavailable');
     const data = await response.json();
-    const username = normalizeUsername(data.username);
-    return data.ok && username ? username : null;
+    const username = typeof data?.username === 'string' ? normalizeUsername(data.username) : '';
+    if (data?.ok !== true || !username) throw new Error('Invalid Home SSO response');
+    return username;
   } catch {
-    return null;
+    throw Object.assign(new Error('Autenticacao temporariamente indisponivel. Tente novamente.'), {
+      statusCode: 503,
+      code: 'HOME_SSO_UNAVAILABLE'
+    });
   } finally {
     clearTimeout(timeout);
   }
@@ -5538,9 +5545,17 @@ async function updatePresence(socket, payload) {
   io.to(`quote:${socket.quoteId}`).emit('presence:update', presence);
 }
 
-app.use((error, _req, res, _next) => {
+app.use((error, req, res, _next) => {
   console.error('[cotacao] request error', error);
   const status = Number(error.statusCode || error.status || 500);
+  if (error.code === 'HOME_SSO_UNAVAILABLE') {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Retry-After', '5');
+    if (req.method === 'GET' && [BASE_PATH, `${BASE_PATH}/`, `${BASE_PATH}/index.php`, `${BASE_PATH}/login`, `${BASE_PATH}/login.php`].includes(req.path)) {
+      return res.status(503).type('html').send(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Cotação indisponível</title><h1>Autenticação temporariamente indisponível</h1><p>Aguarde um momento e tente novamente.</p><a href="${BASE_PATH}/">Tentar novamente</a></html>`);
+    }
+    return res.status(503).json({ ok: false, error: 'Autenticacao temporariamente indisponivel. Tente novamente.' });
+  }
   res.status(status >= 400 && status < 600 ? status : 500).json({
     ok: false,
     error: status === 400 ? 'Requisicao invalida.' : 'Erro interno da cotacao.'
