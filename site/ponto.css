@@ -54,6 +54,7 @@
 .wf-ponto-feedback.is-ok { color: #07543c; background: #daf5e9; }
 .wf-ponto-feedback.is-error { color: #962436; background: #ffe9ed; }
 .wf-ponto-shortcut {
+    container: ponto-rapido / inline-size;
     position: relative;
     min-width: 0;
     display: grid;
@@ -74,25 +75,37 @@
 .wf-ponto-shortcut .wf-ponto-form { grid-column: 2; grid-row: 1 / 3; }
 .wf-ponto-shortcut .wf-ponto-form button { min-height: 58px; padding-inline: 24px; border-radius: 12px; font-size: 1.12rem; box-shadow: 0 5px 12px #105bc52b; }
 .wf-ponto-shortcut .wf-ponto-feedback { grid-column: 1 / -1; grid-row: 4; }
-.wf-ponto-shortcut .wf-ponto-state { grid-row: 2; font-size: .98rem; gap: 8px; }
+.wf-ponto-shortcut .wf-ponto-state { grid-row: 2; font-size: 1.06rem; gap: 4px 8px; }
 .wf-ponto-source, .wf-ponto-today-note { grid-column: 1 / -1; overflow-wrap: anywhere; }
-.wf-ponto-source { color: var(--muted); font-size: .86rem; }
-.wf-ponto-trace, .wf-ponto-recent { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; }
+.wf-ponto-source { color: var(--muted); font-size: .94rem; }
 .wf-ponto-trace {
     grid-column: 1 / -1;
-    padding-top: 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 12px 24px;
+    padding-top: 14px;
     border-top: 1px solid #cde1fa;
     text-decoration: none;
     color: #435976;
-    font-size: .92rem;
+    font-size: 1rem;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
 .wf-ponto-trace:hover strong { text-decoration: underline; text-underline-offset: 3px; }
-.wf-ponto-trace strong { color: var(--deep); font-size: 1.08rem; }
-.wf-ponto-recent { margin-right: auto; gap: 5px; }
-.wf-ponto-recent :is(.is-in,.is-out) { padding: 4px 7px; font-weight: 650; border-radius: 7px; }
+.wf-ponto-trace strong { display: block; color: var(--deep); font-size: 1.4rem; line-height: 1.2; }
+.wf-ponto-recent { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 1.125rem; }
+.wf-ponto-recent :is(.is-in,.is-out) { padding: 6px 9px; font-weight: 700; border-radius: 8px; white-space: nowrap; text-align: center; }
 .wf-ponto-recent .is-in { background: #d9f6eb; color: #056647; }
 .wf-ponto-recent .is-out { background: #ffedda; color: #8e4107; }
+@container ponto-rapido (max-width: 37rem) {
+    .wf-ponto-trace { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .wf-ponto-recent { grid-column: 1 / -1; }
+}
+@container ponto-rapido (max-width: 25rem) {
+    .wf-ponto-recent:has(.is-in, .is-out) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .wf-ponto-recent > span:not(.is-in, .is-out) { grid-column: 1 / -1; }
+}
 .wf-ponto-today-note { color: #604010; border-radius: 8px; padding: 8px 12px; background: #fff2cb; white-space: pre-wrap; }
 .wf-ponto-today-note strong { margin-right: 6px; }
 .wf-ponto-shortcut .ponto-text-button { cursor: pointer; background: none; border: 0; color: var(--blue); font: inherit; font-weight: 650; padding: 10px; }
