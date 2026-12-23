@@ -93,20 +93,9 @@ RewriteRule ^wp-content/plugins/[^/]+/(?:readme|changelog|changes|license)\.(?:t
 </IfModule>
 # END Wimifarma sensitive file hardening
 
-# BEGIN Wimifarma WordPress hardening
-<Files "xmlrpc.php">
-    Require all denied
-</Files>
-# END Wimifarma WordPress hardening
-
-# BEGIN WordPress
+# O site interno serve somente as rotas próprias e os arquivos públicos necessários.
 <IfModule mod_rewrite.c>
 RewriteEngine On
-RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
-RewriteBase /
-RewriteRule ^index\.php$ - [L]
-RewriteCond %{REQUEST_FILENAME} !-f
-RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule . /index.php [L]
+RewriteRule ^wp-content/themes/wimifarma-cashback-theme/assets/(img|video)/[A-Za-z0-9._-]+\.(svg|png|jpg|gif|mp4|webp)$ - [END]
+RewriteRule ^(?:wp-|xmlrpc\.php|index\.php|readme\.html|license\.txt) - [G,L,NC]
 </IfModule>
-# END WordPress
