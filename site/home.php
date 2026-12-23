@@ -853,6 +853,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['wf_home_action'] 
 }
 
 $homeAuthenticated = !empty($_SESSION['wf_home_authenticated']);
+$homeAction = $_POST['wf_home_action'] ?? null;
+$homePontoAction = $_SERVER['REQUEST_METHOD'] === 'POST' && in_array($homeAction, array('ponto_bater', 'ponto_ajustar'), true)
+    ? $homeAction : '';
+if ($homePontoAction !== '' && !$homeAuthenticated) {
+    http_response_code(403);
+    exit('Entre na sua conta para bater o ponto.');
+}
 if ($homeAuthenticated && !empty($_SESSION['wf_home_user']) && is_string($_SESSION['wf_home_user'])) {
     if (empty($_SESSION['wf_home_login_nonce']) || !is_string($_SESSION['wf_home_login_nonce'])) {
         $_SESSION['wf_home_login_nonce'] = bin2hex(random_bytes(8));
@@ -2202,6 +2209,16 @@ if ($homeUserIdentity !== null && !wf_home_core_user_can_login_home($homeUserIde
     wf_home_redirect('/');
 }
 $homeUserLabel = $homeUserLogin !== '' ? wf_home_logged_user_label($homeUserLogin) : '';
+$homePontoPage = ($_GET['ponto'] ?? null) === '1';
+$homePonto = null;
+if (($homePontoPage || $homePontoAction !== '') && $homeUserIdentity === null) {
+    http_response_code(403);
+    exit('O ponto está disponível apenas para contas individuais ativas.');
+}
+if ($homeUserIdentity !== null) {
+    require_once __DIR__ . '/home-ponto-controller.php';
+    $homePonto = wf_home_ponto_context($homeUserIdentity, $homeUserLabel, $homePontoPage, $homePontoAction);
+}
 $homeShouldClearFrontendState = !empty($_SESSION['wf_home_clear_frontend_state']);
 unset($_SESSION['wf_home_clear_frontend_state']);
 $homeSwitchUsers = wf_home_core_active_users();
@@ -2382,6 +2399,9 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Wimifarma</title>
+    <?php if ($homePonto !== null): ?>
+        <link rel="stylesheet" href="/ponto.css">
+    <?php endif; ?>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
     <link rel="preload" as="image" type="image/svg+xml" fetchpriority="high" href="<?php echo wf_home_e($homeLogoUrl); ?>">
     <style>
@@ -2872,6 +2892,22 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
 
         .wf-access.has-xp-profile {
             grid-template-columns: minmax(0, 1fr);
+        }
+
+        .wf-home-quick {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: 14px;
+        }
+
+        @media (min-width: 761px) {
+            .wf-home-quick:has(.wf-user-xp:not([hidden])):has(.wf-ponto-shortcut) {
+                grid-template-columns: minmax(0, 430px) minmax(0, 1fr);
+            }
+        }
+
+        .wf-home-quick .wf-user-xp {
+            margin: 0;
         }
 
         .wf-user-xp {
@@ -3612,8 +3648,15 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
         <div class="wf-shell wf-access" data-wf-access>
             <h1 class="wf-visually-hidden">Wimifarma</h1>
 
-            <?php if ($homeCanUseXp): ?>
-            <section class="wf-user-xp" data-wf-xp-profile hidden aria-live="polite"></section>
+            <?php if ($homeCanUseXp || $homePonto !== null): ?>
+                <div class="wf-home-quick">
+                    <?php if ($homeCanUseXp): ?>
+                        <section class="wf-user-xp" data-wf-xp-profile hidden aria-live="polite"></section>
+                    <?php endif; ?>
+                    <?php if ($homePonto !== null): ?>
+                        <?php wf_ponto_render_shortcut($homePonto['status'], $homePonto['csrf'], $homePonto['feedback']); ?>
+                    <?php endif; ?>
+                </div>
             <?php endif; ?>
 
             <section class="wf-modules" aria-label="Sistemas Wimifarma" data-card-count="<?php echo (int) count($modules); ?>">

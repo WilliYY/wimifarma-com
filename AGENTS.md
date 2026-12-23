@@ -46,6 +46,8 @@ Para tarefas de arquitetura, banco, APIs, autenticacao, permissoes, seguranca, d
 
 ## Contexto atual
 
+- O Ponto integra a Home das contas individuais ativas. A escala 5×2 tem meta de 42 horas por semana de segunda a domingo. Cada usuário bate e consulta o próprio ponto. Somente o login mestre exato `adm` pode consultar a equipe e ajustar horários existentes. As batidas originais e os ajustes são preservados em tabelas do core Postgres. Antes de publicar, aplique `ops/postgres/ponto.sql` conforme `docs/40-ponto.md`.
+
 - Desde 2026-11-25, o Pix por foto/PDF no Miauby WhatsApp pode ser lancado imediatamente com responsavel institucional `Wimifarma`, com `MIAUW_WHATSAPP_PIX_RECEIPT_AUTO_WIMIFARMA_ENABLED=true`. Preserve allowlist, card Financeiro, CNPJ/chave de destino, Pix efetivado, data/valor confiaveis e idempotencia do Financeiro. Agendado, pendente e inconclusivo nao gravam. O Pix por texto e a sangria mantem seus fluxos. Consulte `docs/21-miauby-whatsapp.md`.
 
 - Desde 2026-11-22, o VPS usa backup diario completo dos 14 PostgreSQL e do MySQL. Os 15 dumps da primeira execucao passaram por restauracao em containers isolados. O timer legado da Cotacao continua ativo. Existe uma copia externa criptografada daquela execucao no PC; o timer do VPS nao a atualiza. Consulte `docs/09-deploy-e-ambiente.md`.
