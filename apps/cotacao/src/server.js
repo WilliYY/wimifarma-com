@@ -2927,7 +2927,7 @@ function renderApp(req) {
   <meta name="csrf-token" content="${e(csrf)}">
   <title>Cotação · Wimifarma</title>
   <link rel="icon" href="${BASE_PATH}/favicon.svg">
-  <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261223-grade">
+  <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261223-leitura">
   <link rel="stylesheet" href="/miauw/widget.css?v=20260610-miauby-video">
 </head>
 <body class="app-page">
@@ -2960,6 +2960,13 @@ function renderApp(req) {
       <span class="tool-separator"></span>
       <select id="sheetFont" aria-label="Fonte da planilha" title="Fonte da planilha"><option value="system-ui">Sistema</option><option value="Arial">Arial</option><option value="Calibri">Calibri</option><option value="Verdana">Verdana</option><option value="monospace">Monoespaçada</option></select>
       <select id="sheetSize" aria-label="Tamanho da fonte" title="Tamanho da fonte"><option>12</option><option>14</option><option selected>16</option><option>18</option><option>20</option><option>22</option></select>
+      <button type="button" class="icon-button" id="sheetBold" aria-label="Negrito na planilha" aria-pressed="true" title="Negrito na planilha">N</button>
+      <label class="sheet-height" title="Altura mínima das linhas neste navegador">
+        <svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true"><path d="M3 3h18M3 21h18M12 6v12m-3-9 3-3 3 3m-6 6 3 3 3-3"/></svg>
+        <select id="sheetHeight" aria-label="Altura mínima das linhas">
+          <option value="42">Auto</option><option value="56">56 px</option><option value="72">72 px</option><option value="96">96 px</option><option value="120">120 px</option>
+        </select>
+      </label>
       <span class="tool-separator"></span>
       <div class="paint-tools" aria-label="Cores rapidas">
         <button type="button" class="icon-button" id="paletteToggleButton" title="Cores" aria-label="Cores">
@@ -3068,7 +3075,7 @@ function renderApp(req) {
   </script>
   <script src="${BASE_PATH}/socket.io/socket.io.js"></script>
   <script src="${BASE_PATH}/product-similarity.js?v=20260828-similar-products"></script>
-  <script src="${BASE_PATH}/app.js?v=20261223-grade"></script>
+  <script src="${BASE_PATH}/app.js?v=20261223-leitura"></script>
   <script src="/miauw/widget.js?v=20260610-miauby-video" defer></script>
 </body>
 </html>`;

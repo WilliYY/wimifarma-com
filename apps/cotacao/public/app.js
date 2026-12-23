@@ -43,6 +43,7 @@
   const createBackupButton = document.getElementById('createBackupButton');
   const backupSelect = document.getElementById('backupSelect');
   const restoreBackupButton = document.getElementById('restoreBackupButton');
+  const rowHeights = new Map();
   let resizeGuide = null;
   let resizeBadge = null;
 
@@ -1446,7 +1447,7 @@
     const width = clampColumnWidth(column.width || 160);
     header.style.width = `${width}px`;
     header.innerHTML = `<span class="column-letter">${columnLetter(state.columns.indexOf(column))}</span><span class="column-title">${esc(column.label)}</span>${headerFilterButton(column)}
-      <button type="button" class="resize-handle" data-resize-column="${esc(column.key)}" aria-label="Redimensionar ${esc(column.label)}" title="Arraste para ajustar"></button>`;
+      <button type="button" class="resize-handle" data-resize-column="${esc(column.key)}" aria-label="Redimensionar ${esc(column.label)}" title="Arraste para ajustar ou clique duas vezes para adequar ao conteúdo"></button>`;
     updateSelectionClasses();
   }
 
@@ -1506,12 +1507,15 @@
   }
 
   function renderRowHtml(row, sourceIndex, styles = styleMap()) {
+    const height = rowHeights.get(String(row.id));
     const winner = computeWinner(row);
     const cells = state.columns
       .map((column) => renderCellHtml(row, column, styles, winner))
       .join('');
     return `<tr data-row-id="${esc(row.id)}">
-      <th class="row-index" data-row-id="${esc(row.id)}">${sourceIndex}</th>
+      <th class="row-index" data-row-id="${esc(row.id)}"${height ? ' style="--row-height:' + height + 'px"' : ''}>${sourceIndex}
+        <div class="row-resize-handle" title="Arraste para ajustar a altura. Clique duas vezes para restaurar." role="separator" aria-label="Altura da linha ${sourceIndex}" aria-orientation="horizontal" aria-valuemin="42" aria-valuemax="400" aria-valuenow="${height || defaultRowHeight()}" tabindex="0"></div>
+      </th>
       ${cells}
     </tr>`;
   }
@@ -1660,7 +1664,7 @@
     const head = state.columns.map((column, index) => (
       `<th data-column-key="${esc(column.key)}" style="width:${clampColumnWidth(column.width || 160)}px">
         <span class="column-letter">${columnLetter(index)}</span><span class="column-title">${esc(column.label)}</span>${headerFilterButton(column)}
-        <button type="button" class="resize-handle" data-resize-column="${esc(column.key)}" aria-label="Redimensionar ${esc(column.label)}" title="Arraste para ajustar"></button>
+        <button type="button" class="resize-handle" data-resize-column="${esc(column.key)}" aria-label="Redimensionar ${esc(column.label)}" title="Arraste para ajustar ou clique duas vezes para adequar ao conteúdo"></button>
       </th>`
     )).join('');
     const body = visibleRows
@@ -3858,13 +3862,46 @@
     updateResizeFeedback(columnKey, state.resizing.currentWidth, event.clientX);
   }
 
-  async function saveColumnWidth(columnKey, width) {
-    const data = await api(`/api/columns/${encodeURIComponent(columnKey)}/width`, {
-      method: 'POST',
-      body: JSON.stringify({ width: clampColumnWidth(width), clientId })
-    });
-    if (data.column) replaceColumn(data.column);
-    rememberEventId(data.eventId);
+  function fitColumnToContent(handle) {
+    const key = handle.dataset.resizeColumn;
+    const column = colByKey(key);
+    const header = handle.closest('th');
+    if (!column || !header || state.sessionInvalid) return;
+    const context = document.createElement('canvas').getContext('2d');
+    const title = getComputedStyle(header.querySelector('.column-title') || header);
+    context.font = title.fontWeight + ' ' + title.fontSize + ' ' + title.fontFamily;
+    let width = context.measureText(column.label).width + 42;
+    const inputs = table.querySelectorAll('td.sheet-cell[data-column-key="' + CSS.escape(key) + '"] .sheet-input');
+    if (inputs.length) {
+      const font = getComputedStyle(inputs[0]);
+      context.font = font.fontWeight + ' ' + font.fontSize + ' ' + font.fontFamily;
+      const padding = parseFloat(font.paddingLeft) + parseFloat(font.paddingRight) + 6;
+      for (const input of inputs) {
+        if (width >= 620) break;
+        for (const line of input.value.split('\n')) {
+          width = Math.max(width, context.measureText(line).width + padding);
+        }
+      }
+    }
+    const next = clampColumnWidth(Math.ceil(width));
+    const previous = clampColumnWidth(column.width || header.offsetWidth);
+    if (next === previous) return;
+    applyColumnWidth(key, next);
+    saveColumnWidth(key, next, previous);
+  }
+
+  async function saveColumnWidth(columnKey, width, previous) {
+    try {
+      const data = await api(`/api/columns/${encodeURIComponent(columnKey)}/width`, {
+        method: 'POST',
+        body: JSON.stringify({ width: clampColumnWidth(width), clientId })
+      });
+      if (data.column && colByKey(columnKey)?.width === width) replaceColumn(data.column);
+      rememberEventId(data.eventId);
+    } catch {
+      if (colByKey(columnKey)?.width === width) applyColumnWidth(columnKey, previous);
+      if (!state.sessionInvalid) status('Não foi possível confirmar a largura da coluna. Tente novamente.', 'error');
+    }
   }
 
   function positionFloatingMenu(menu, x, y) {
@@ -4056,7 +4093,20 @@
   }
 
   function bindSheetTypography() {
-    for (const [id, property, unit] of [['sheetFont', '--sheet-font', ''], ['sheetSize', '--sheet-size', 'px']]) {
+    const bold = document.getElementById('sheetBold');
+    const boldKey = 'wimi.cotacao.sheetBold';
+    function setBold(enabled) {
+      bold.setAttribute('aria-pressed', String(enabled));
+      table.style.setProperty('--sheet-weight', enabled ? '700' : '400');
+    }
+    try { setBold(localStorage.getItem(boldKey) !== 'false'); } catch { setBold(true); }
+    bold.addEventListener('click', () => {
+      const enabled = bold.getAttribute('aria-pressed') !== 'true';
+      setBold(enabled);
+      try { localStorage.setItem(boldKey, String(enabled)); } catch { /* Tab only. */ }
+      scheduleSheetAutosize();
+    });
+    for (const [id, property, unit] of [['sheetFont', '--sheet-font', ''], ['sheetSize', '--sheet-size', 'px'], ['sheetHeight', '--sheet-height', 'px']]) {
       const control = document.getElementById(id);
       const key = 'wimi.cotacao.' + id;
       try {
@@ -4067,16 +4117,79 @@
       control.addEventListener('change', () => {
         table.style.setProperty(property, control.value + unit);
         try { localStorage.setItem(key, control.value); } catch { /* Keep the selection for this tab. */ }
+        if (id === 'sheetHeight') {
+          rowHeights.clear();
+          for (const header of table.querySelectorAll('th.row-index')) {
+            header.style.removeProperty('--row-height');
+            header.querySelector('.row-resize-handle').setAttribute('aria-valuenow', control.value);
+          }
+          return;
+        }
         scheduleSheetAutosize();
       });
     }
   }
 
+  function defaultRowHeight() {
+    return parseInt(table.style.getPropertyValue('--sheet-height'), 10) || 42;
+  }
+
+  function setRowHeight(handle, height) {
+    const header = handle.closest('.row-index');
+    const rowId = header.dataset.rowId;
+    const pixels = Math.min(400, Math.max(42, Math.round(height)));
+    if (height === null || pixels === defaultRowHeight()) {
+      rowHeights.delete(rowId);
+      header.style.removeProperty('--row-height');
+    } else {
+      rowHeights.set(rowId, pixels);
+      header.style.setProperty('--row-height', pixels + 'px');
+    }
+    handle.setAttribute('aria-valuenow', String(rowHeights.get(rowId) || defaultRowHeight()));
+  }
+
+  function bindRowResize() {
+    table.addEventListener('pointerdown', event => {
+      const handle = event.target.closest('.row-resize-handle');
+      if (!handle || event.button !== 0 || !event.isPrimary) return;
+      event.preventDefault();
+      const header = handle.closest('.row-index');
+      const startHeight = header.offsetHeight;
+      const original = rowHeights.get(header.dataset.rowId) ?? null;
+      handle.setPointerCapture(event.pointerId);
+      handle.classList.add('is-dragging');
+      const move = current => {
+        const delta = current.clientY - event.clientY;
+        if (current.pointerId === event.pointerId) setRowHeight(handle, delta ? startHeight + delta : original);
+      };
+      const finish = current => {
+        if (current.pointerId !== event.pointerId) return;
+        if (current.type === 'pointercancel') setRowHeight(handle, original);
+        handle.classList.remove('is-dragging');
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointercancel', finish);
+        handle.removeEventListener('lostpointercapture', finish);
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointercancel', finish);
+      handle.addEventListener('lostpointercapture', finish);
+    });
+    table.addEventListener('keydown', event => {
+      const handle = event.target.closest('.row-resize-handle');
+      if (!handle || !['ArrowUp', 'ArrowDown', 'Home', 'Enter'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const delta = event.key === 'ArrowUp' ? -8 : event.key === 'ArrowDown' ? 8 : 0;
+      setRowHeight(handle, delta ? Number(handle.getAttribute('aria-valuenow')) + delta : null);
+    });
+  }
+
   function bindEvents() {
+    bindRowResize();
     bindSheetTypography();
     table.tabIndex = -1;
     table.addEventListener('mousedown', async (event) => {
-      if (event.target.closest('.column-title-editor')) return;
+      if (event.target.closest('.column-title-editor, .row-resize-handle')) return;
       if (event.button === 0 && !state.editing && !state.renamingColumn
           && !event.target.closest('button') && event.target.closest('td.sheet-cell, th')) {
         table.focus({ preventScroll: true });
@@ -4096,7 +4209,7 @@
       }
       if (event.target.closest('.filter-button')) return;
       const resizeHandle = event.target.closest('.resize-handle');
-      if (resizeHandle) {
+      if (resizeHandle && event.button === 0) {
         startColumnResize(event, resizeHandle.dataset.resizeColumn);
         return;
       }
@@ -4183,7 +4296,19 @@
     });
 
     table.addEventListener('dblclick', (event) => {
-      if (event.target.closest('.filter-button, .resize-handle, .column-title-editor')) return;
+      const rowHandle = event.target.closest('.row-resize-handle');
+      if (rowHandle) {
+        event.preventDefault();
+        setRowHeight(rowHandle, null);
+        return;
+      }
+      const columnHandle = event.target.closest('.resize-handle');
+      if (columnHandle) {
+        event.preventDefault();
+        fitColumnToContent(columnHandle);
+        return;
+      }
+      if (event.target.closest('.filter-button, .column-title-editor')) return;
       const header = event.target.closest('th[data-column-key]');
       if (header) {
         event.preventDefault();
@@ -4265,13 +4390,15 @@
 
     document.addEventListener('mouseup', (event) => {
       if (state.resizing) {
-        const { columnKey, currentWidth } = state.resizing;
+        const { columnKey, currentWidth, startWidth } = state.resizing;
         const width = currentWidth || colByKey(columnKey)?.width || 160;
         state.resizing = null;
         document.body.classList.remove('is-resizing-column');
         hideResizeFeedback();
-        scheduleColumnAutosize(columnKey);
-        saveColumnWidth(columnKey, width).catch(console.error);
+        if (width !== startWidth) {
+          scheduleColumnAutosize(columnKey);
+          saveColumnWidth(columnKey, width, startWidth);
+        }
       }
       if (state.fillDragging) {
         state.fillDragging = null;
@@ -4293,7 +4420,7 @@
         paintPalette.hidden = true;
         clearPaintMode();
       }
-      if (event.target.closest?.('button, a, dialog, #filterMenu, #contextMenu')) return;
+      if (event.target.closest?.('button, a, dialog, #filterMenu, #contextMenu, .row-resize-handle')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && !state.editing) {
         event.preventDefault();
         searchInput.focus();

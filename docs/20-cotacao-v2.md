@@ -6,7 +6,11 @@ A largura padrão vale na criação de cada coluna. Reiniciar o serviço preserv
 
 A planilha nova começa com cinco linhas. Na abertura de uma planilha existente, permanecem visíveis os dados, a formatação e até cinco linhas vazias no fim. As linhas excedentes continuam no banco com os mesmos IDs. **Adicionar 5 linhas** e a colagem reaproveitam as vazias disponíveis no final. Com filtros, a extensão manual mantém as linhas novas visíveis. Uma edição recebida de outra aba revela a linha correspondente.
 
-As letras das colunas e o número original da linha formam o endereço da seleção. A barra exibe o conteúdo da célula. Clique para selecionar, use F2 ou clique duas vezes para editar. Ctrl+F pesquisa na planilha. Fonte e tamanho são preferências visuais do navegador. Não grave dados da planilha ou rascunhos no armazenamento do navegador.
+As letras das colunas e o número original da linha formam o endereço da seleção. A barra exibe o conteúdo da célula. Clique para selecionar, use F2 ou clique duas vezes para editar. Ctrl+F pesquisa na planilha. A grade abre em negrito. O botão **N** alterna o peso de toda a grade. Fonte, tamanho, negrito e altura geral das linhas são preferências deste navegador. Não grave dados da planilha ou rascunhos no armazenamento do navegador.
+
+O seletor de altura ao lado de **N** aplica **Auto** (mínimo de 42 px), 56, 72, 96 ou 120 px. Para uma única linha, arraste a borda inferior do número. Com a alça em foco, use ↑ e ↓ em passos de 8 px. Dê dois cliques na borda ou pressione Enter para voltar à altura geral. As alturas individuais (42 a 400 px) acompanham o ID nas atualizações e nos filtros desta aba. Recarregar ou mudar a altura geral limpa esses ajustes individuais. Um texto longo pode expandir a linha além do mínimo.
+
+Arraste a borda direita de um cabeçalho para mudar a largura ou dê dois cliques nela para ajustar ao título e ao conteúdo das linhas visíveis, entre 84 e 620 px. A largura da coluna é compartilhada e salva na cotação. Um clique sem mudança de largura não grava. O duplo clique no título da distribuidora continua permitindo renomeá-la.
 
 Desfazer e refazer aguardam a confirmação da operação antes de mover o item no histórico. Se um lote falhar, verifique as células já gravadas e os rascunhos antes de repetir.
 
@@ -225,7 +229,7 @@ Core Postgres `wimifarma_core`:
 - A grade inicial usa colunas fixas de farmacia: `EAN`, `PRODUTO`, `QUANTIDADE`, `CATEGORIA`, `Anb`, `Profarma`, `mauro`, `arthur`, `Santa`, `tom`, `cimed` e `Ganhador`.
 - As colunas legadas `observacao` e `status` podem existir em bancos ja criados, mas ficam ocultas por `options.hidden=true` para nao poluir o layout validado.
 - A interface deve ocupar a largura da tela como planilha, sem card envolvendo a grade; barra de rolagem aparece quando houver mais linhas/colunas do que o viewport comporta.
-- As celulas usam fonte 20px e alinhamento central por padrao.
+- As células usam 16 px em negrito por padrão. Produto fica alinhado à esquerda e os valores numéricos têm dígitos de largura uniforme.
 - O menu de contexto fica enxuto para operacao rapida: inserir linha acima/abaixo, abrir cores, limpar cor e inserir/apagar apenas colunas de distribuidoras. Apagar linha, adicionar 20 linhas, renomear distribuidora e mover distribuidora nao aparecem no menu.
 - A paleta de cores grava estilo manual por linha, coluna ou celula em `cotacao_v2_styles`, pode ser aberta pelo botao do topo ou pelo menu de contexto e oferece faixas de tons do mais forte ao mais claro.
 - Cor manual aplicada por linha/coluna/celula tem prioridade visual sobre tons padrao de distribuidora. O destaque automatico azul do menor preco fica por cima enquanto a celula estiver vencendo; quando deixar de vencer, a cor manual reaparece.

@@ -487,3 +487,78 @@ test('intencao B aguardando fila substitui draft antigo A quando a linha e remov
   assert.equal(requests, 1);
   assert.equal(ui.state.unsavedCellDrafts.get('row:produto').value, 'B');
 });
+
+test('negrito começa ativo e altura é local, com restauração e armazenamento indisponível', () => {
+  const prefs = new Map();
+  const properties = new Map();
+  const handlers = {};
+  const controls = {};
+  for (const [id, value] of Object.entries({ sheetFont: 'Arial', sheetSize: '16', sheetHeight: '42', sheetBold: '' })) {
+    controls[id] = {
+      value, options: [{ value }], setAttribute(key, v) { this[key] = v; }, getAttribute(key) { return this[key]; },
+      addEventListener(type, fn) { handlers[id] = fn; }
+    };
+  }
+  const header = {
+    dataset: { rowId: 'row-2' },
+    style: { setProperty(key, v) { this[key] = v; }, removeProperty(key) { delete this[key]; } },
+    querySelector: () => handle
+  };
+  const handle = { closest: () => header, setAttribute(key, v) { this[key] = v; } };
+  const context = {
+    table: { style: { setProperty: (key, v) => properties.set(key, v), getPropertyValue: key => properties.get(key) }, querySelectorAll: () => [header] },
+    document: { getElementById: id => controls[id] }, rowHeights: new Map(), scheduleSheetAutosize() {},
+    localStorage: { getItem: k => prefs.get(k), setItem: (k, v) => prefs.set(k, v) }
+  };
+  vm.runInNewContext(['bindSheetTypography', 'defaultRowHeight', 'setRowHeight'].map(definition).join('\n'), context);
+  context.bindSheetTypography();
+  assert.equal(properties.get('--sheet-weight'), '700');
+  handlers.sheetBold();
+  context.bindSheetTypography();
+  assert.equal(properties.get('--sheet-weight'), '400');
+  context.setRowHeight(handle, 500);
+  assert.equal(header.style['--row-height'], '400px');
+  context.setRowHeight(handle, null);
+  assert.equal(header.style['--row-height'], undefined);
+  context.setRowHeight(handle, 88);
+  controls.sheetHeight.value = '72';
+  handlers.sheetHeight();
+  assert.equal(context.rowHeights.size, 0);
+  assert.equal(handle['aria-valuenow'], '72');
+  assert.equal(properties.get('--sheet-height'), '72px');
+  context.localStorage = null;
+  context.bindSheetTypography();
+  assert.equal(properties.get('--sheet-weight'), '700');
+  assert.doesNotThrow(handlers.sheetBold);
+});
+
+test('ajuste automático mede a maior linha visível, respeita limites e evita gravar a mesma largura', async () => {
+  const column = { key: 'produto', label: 'Produto', width: 150 };
+  const inputs = [{ value: 'lote\nApresentação longa' }, { value: '10' }];
+  const calls = [];
+  let warning;
+  const context = {
+    state: { sessionInvalid: false }, colByKey: () => column, clientId: 'test',
+    document: { createElement: () => ({ getContext: () => ({ measureText: text => ({ width: text.length * 10 }) }) }) },
+    getComputedStyle: () => ({ paddingLeft: '9px', paddingRight: '9px' }), CSS: { escape: key => key },
+    table: { querySelectorAll: () => inputs },
+    applyColumnWidth: (key, width) => { column.width = width; },
+    api: async (path, options) => { calls.push([path, JSON.parse(options.body).width]); return { eventId: 1 }; },
+    rememberEventId() {}, status: message => { warning = message; }
+  };
+  vm.runInNewContext(['fitColumnToContent', 'saveColumnWidth', 'clampColumnWidth'].map(definition).join('\n'), context);
+  const handle = { dataset: { resizeColumn: column.key }, closest: () => ({ querySelector: () => null }) };
+  context.fitColumnToContent(handle);
+  context.fitColumnToContent(handle);
+  assert.deepEqual(calls, [['/api/columns/produto/width', 204]]);
+  assert.equal(inputs[0].value, 'lote\nApresentação longa');
+  inputs[0].value = 'a'.repeat(200);
+  context.fitColumnToContent(handle);
+  assert.equal(column.width, 620);
+  context.api = async () => { throw new Error('offline'); };
+  await context.saveColumnWidth('produto', 620, 204);
+  assert.equal(column.width, 204);
+  assert.match(warning, /largura/);
+  await context.saveColumnWidth('produto', 620, 105);
+  assert.equal(column.width, 204);
+});
