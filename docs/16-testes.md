@@ -2,6 +2,7 @@
 
 ## Home, XP e Cotação
 
+- Na Cotação, valide as cinco linhas iniciais, reabertura com listas antigas, filtros, tamanho da fonte, seleção após pesquisa e recuperação de falha no histórico. No PostgreSQL descartável, restaure uma cópia e confira os IDs e vínculos com os comandos e os lembretes resolvidos. Repita uma confirmação de urgente e cotação rápida e confira a quantidade de linhas e eventos.
 - Na planilha descartável, cole 412 produtos em uma grade de 20 linhas, confira o último produto após recarregar e teste o excesso com filtro. Simule uma inclusão concorrente e uma confirmação incompleta. Os testes de linhas estão em `public/paste-rows.test.js` e `src/row-writes.test.js` da Cotação.
 - Rode `scripts/test-ponto.php` com PostgreSQL descartável conforme [Ponto](40-ponto.md). Valide o atalho do dia, intervalo, virada da semana e observações.
 - Rode `node --test scripts/test-xp-writes.cjs scripts/test-cotacao-session-socket.cjs scripts/test-cotacao-tab-session.cjs` na raiz e os testes de autenticação dos módulos. Em `apps/xp`, rode `npm run check` e a suíte de metadados das imagens.

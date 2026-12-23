@@ -1370,11 +1370,13 @@ async function visibleColumns(quoteId, db = pgPool) {
 }
 
 async function seedRows(quoteId) {
-  const count = await pgPool.query('SELECT COUNT(*)::int AS total FROM cotacao_v2_rows WHERE quote_id = $1', [quoteId]);
-  if (count.rows[0].total > 0) {
-    return;
-  }
-  await addRows(quoteId, 20, []);
+  await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quoteId}`]);
+    const current = await client.query(
+      'SELECT 1 FROM cotacao_v2_rows WHERE quote_id = $1 AND deleted_at IS NULL LIMIT 1', [quoteId]
+    );
+    if (!current.rows.length) await addRowsInTransaction(client, quoteId, 5);
+  });
 }
 
 async function loadSheet() {
@@ -1550,10 +1552,6 @@ async function addRowsInTransaction(client, quoteId, count, valuesList = []) {
       version: Number(row.version),
       updatedAt: row.updated_at
     }));
-}
-
-async function addRows(quoteId, count, valuesList = []) {
-  return withTransaction(pgPool, (client) => addRowsInTransaction(client, quoteId, count, valuesList));
 }
 
 async function insertRowsAtInTransaction(client, quoteId, anchorRowId, placement = 'below', count = 1) {
@@ -2096,13 +2094,24 @@ async function restoreBackup(backupName, quoteId, beforeCommit = null) {
   const rows = Array.isArray(sheet.rows) ? sheet.rows : [];
   const rules = Array.isArray(sheet.rules) ? sheet.rules : [];
   const styles = Array.isArray(sheet.styles) ? sheet.styles : [];
+  const backupRowIds = rows.filter((row) => isUuid(row?.id)).map((row) => String(row.id).toLowerCase());
+  if (new Set(backupRowIds).size !== backupRowIds.length) {
+    const error = new Error('Backup contem IDs de linha duplicados.');
+    error.status = 422;
+    throw error;
+  }
   const client = await pgPool.connect();
   try {
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quoteId}`]);
     await client.query('DELETE FROM cotacao_v2_styles WHERE quote_id = $1', [quoteId]);
     await client.query('DELETE FROM cotacao_v2_rules WHERE quote_id = $1', [quoteId]);
-    await client.query('DELETE FROM cotacao_v2_rows WHERE quote_id = $1', [quoteId]);
+    await client.query(
+      `UPDATE cotacao_v2_rows
+       SET deleted_at = now(), updated_at = now()
+       WHERE quote_id = $1 AND deleted_at IS NULL AND id <> ALL($2::uuid[])`,
+      [quoteId, backupRowIds]
+    );
     const backupColumnKeys = columns.map((column) => String(column?.key || '')).filter(Boolean);
     if (backupColumnKeys.length) {
       await client.query(
@@ -2146,16 +2155,24 @@ async function restoreBackup(backupName, quoteId, beforeCommit = null) {
     const rowIdMap = new Map();
     for (let index = 0; index < rows.length; index += 1) {
       const sourceRow = rows[index] || {};
-      const backupId = isUuid(sourceRow.id) ? String(sourceRow.id) : null;
+      const backupId = isUuid(sourceRow.id) ? String(sourceRow.id).toLowerCase() : null;
       const result = backupId
         ? await client.query(
           `INSERT INTO cotacao_v2_rows (id, quote_id, position, values, version, meta)
            VALUES ($1, $2, $3, $4::jsonb, $5, $6::jsonb)
+           ON CONFLICT (id)
+           DO UPDATE SET position = EXCLUDED.position,
+                         values = EXCLUDED.values,
+                         meta = EXCLUDED.meta,
+                         version = GREATEST(cotacao_v2_rows.version + 1, EXCLUDED.version),
+                         deleted_at = NULL,
+                         updated_at = now()
+           WHERE cotacao_v2_rows.quote_id = EXCLUDED.quote_id
            RETURNING id, position, values, version, updated_at`,
           [
             backupId,
             quoteId,
-            Number(sourceRow.position || index + 1),
+            index + 1,
             JSON.stringify(sourceRow.values || {}),
             Number(sourceRow.version || 1),
             JSON.stringify(sourceRow.meta || {})
@@ -2167,12 +2184,17 @@ async function restoreBackup(backupName, quoteId, beforeCommit = null) {
            RETURNING id, position, values, version, updated_at`,
           [
             quoteId,
-            Number(sourceRow.position || index + 1),
+            index + 1,
             JSON.stringify(sourceRow.values || {}),
             Number(sourceRow.version || 1),
             JSON.stringify(sourceRow.meta || {})
           ]
         );
+      if (!result.rows.length) {
+        const error = new Error('Backup contem linha pertencente a outra cotacao.');
+        error.status = 422;
+        throw error;
+      }
       if (sourceRow.id) rowIdMap.set(String(sourceRow.id), result.rows[0].id);
       insertedRows.push({
         id: result.rows[0].id,
@@ -2902,9 +2924,9 @@ function renderApp(req) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="${e(csrf)}">
-  <title>Cotacao Wimifarma</title>
+  <title>Cotação · Wimifarma</title>
   <link rel="icon" href="${BASE_PATH}/favicon.svg">
-  <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20260828-similar-products">
+  <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261223-grade">
   <link rel="stylesheet" href="/miauw/widget.css?v=20260610-miauby-video">
 </head>
 <body class="app-page">
@@ -2913,33 +2935,31 @@ function renderApp(req) {
       <a class="brand" href="/">
         <img src="${BASE_PATH}/logo-wimifarma.svg" alt="Wimifarma">
       </a>
-      <strong>Wimifarma Cotacao</strong>
+      <strong>Cotação</strong>
     </div>
-    <nav class="app-actions" aria-label="Acoes da cotacao">
-      <button type="button" id="exportCsvButton">Baixar</button>
-      <a href="/">Home</a>
+    <nav class="app-actions" aria-label="Ações da cotação">
+      <button type="button" id="exportCsvButton" title="Baixar em CSV"><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Baixar</button>
+      <a href="/" aria-label="Voltar à Home"><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true"><path d="M3 11 12 3l9 8M5 10v10h5v-6h4v6h5V10"/></svg><span>Home</span></a>
     </nav>
   </header>
   <main class="sheet-shell" data-user-id="${e(user.id)}" data-username="${e(user.username)}">
     <section class="sheet-topline">
-      <div>
-        <span class="kicker">Wimifarma Cotacao</span>
-      </div>
+      <label class="sheet-search"><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><input type="search" id="searchInput" placeholder="Buscar na planilha" aria-label="Buscar na planilha" autocomplete="off"></label>
       <div class="sheet-stats">
-        <span id="rowCountBadge">0 linha(s) com dados</span>
-        <button type="button" id="historyButton" class="top-history-button">Historico</button>
+        <span id="rowCountBadge">0 itens</span>
         <div class="presence-inline presence-top" id="presenceList"></div>
         <strong id="presenceCount">1 pessoa usando</strong>
-        <span id="saveStatus" class="save-status">Sincronizado</span>
+        <span id="saveStatus" class="save-status" role="status">Sincronizado</span>
       </div>
     </section>
 
-    <section class="toolbar" aria-label="Ferramentas da cotacao">
-      <button type="button" class="icon-button" id="undoButton" title="Desfazer" aria-label="Desfazer">&#8630;</button>
-      <button type="button" class="icon-button" id="redoButton" title="Refazer" aria-label="Refazer">&#8631;</button>
-      <button type="button" class="icon-button" id="rulesButton" title="Formatacao condicional" aria-label="Formatacao condicional">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M7 12h10M10 19h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9 5l3 5 3-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
+    <section class="toolbar" aria-label="Ferramentas da cotação">
+      <button type="button" id="undoButton" class="icon-button" title="Desfazer (Ctrl+Z)" aria-label="Desfazer (Ctrl+Z)"><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true"><path d="M9 5 3 11l6 6M4 11h11a6 6 0 0 1 6 6v2"/></svg></button>
+      <button type="button" id="redoButton" class="icon-button" title="Refazer (Ctrl+Y)" aria-label="Refazer (Ctrl+Y)"><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true"><path d="m15 5 6 6-6 6M20 11H9a6 6 0 0 0-6 6v2"/></svg></button>
+      <span class="tool-separator"></span>
+      <select id="sheetFont" aria-label="Fonte da planilha" title="Fonte da planilha"><option value="system-ui">Sistema</option><option value="Arial">Arial</option><option value="Calibri">Calibri</option><option value="Verdana">Verdana</option><option value="monospace">Monoespaçada</option></select>
+      <select id="sheetSize" aria-label="Tamanho da fonte" title="Tamanho da fonte"><option>12</option><option>14</option><option selected>16</option><option>18</option><option>20</option><option>22</option></select>
+      <span class="tool-separator"></span>
       <div class="paint-tools" aria-label="Cores rapidas">
         <button type="button" class="icon-button" id="paletteToggleButton" title="Cores" aria-label="Cores">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 0 0 0 16h1.4a1.8 1.8 0 0 0 1.2-3.1 1.4 1.4 0 0 1 .9-2.5H17a3 3 0 0 0 3-3A7.4 7.4 0 0 0 12 4Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.6" cy="10" r="1" fill="currentColor"/><circle cx="11.6" cy="8" r="1" fill="currentColor"/><circle cx="14.8" cy="9.5" r="1" fill="currentColor"/></svg>
@@ -2948,12 +2968,19 @@ function renderApp(req) {
           ${renderPaintSwatches()}
         </div>
       </div>
+      <button type="button" id="eraserButton" class="icon-button" title="Limpar cor da seleção" aria-label="Limpar cor da seleção"><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true"><path d="m4 12 9-9 8 8-9 9H8l-5-5a2 2 0 0 1 1-3Zm3-3 8 8m-3 3h9"/></svg></button>
+      <button type="button" id="rulesButton" title="Formatação condicional" aria-label="Formatação condicional"><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true"><path d="M3 4h18v16H3zM3 10h18M9 10v10m4-5 2 2 3-4"/></svg><span>Regras</span></button>
+      <button type="button" id="historyButton" title="Histórico da célula" aria-label="Histórico da célula"><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2"/></svg><span>Histórico</span></button>
     </section>
 
-    <section class="sheet-wrap" id="sheetWrap" aria-label="Planilha de cotacao">
+    <div class="cell-bar">
+      <output id="cellAddress" aria-label="Célula selecionada">—</output>
+      <input id="cellPreview" aria-label="Conteúdo da célula" readonly>
+    </div>
+    <section class="sheet-wrap" id="sheetWrap" aria-label="Planilha de cotação">
       <table class="sheet-table" id="sheetTable"></table>
       <div class="sheet-footer">
-        <button type="button" id="addRowsFooterButton">Adicionar 20 linhas</button>
+        <button type="button" id="addRowsFooterButton"><svg viewBox="0 0 24 24" class="tool-icon" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar 5 linhas</button>
       </div>
     </section>
   </main>
@@ -3040,7 +3067,7 @@ function renderApp(req) {
   </script>
   <script src="${BASE_PATH}/socket.io/socket.io.js"></script>
   <script src="${BASE_PATH}/product-similarity.js?v=20260828-similar-products"></script>
-  <script src="${BASE_PATH}/app.js?v=20261223-rows"></script>
+  <script src="${BASE_PATH}/app.js?v=20261223-grade"></script>
   <script src="/miauw/widget.js?v=20260610-miauby-video" defer></script>
 </body>
 </html>`;
@@ -4024,6 +4051,37 @@ app.post(`${BASE_PATH}/api/internal/encomendas`, requireInternalToken, asyncRout
   });
 }));
 
+async function internalRowsReplay(client, quoteId, operation, body, actor, input) {
+  const requestId = String(body?.request_id || body?.idempotency_key || '').trim();
+  if (requestId.length > 160) {
+    const error = new Error('Identificador idempotente excede 160 caracteres.');
+    error.status = 422;
+    throw error;
+  }
+  if (!requestId || !actor.id) return { idempotency: null, previous: null };
+  const source = body?.source === 'whatsapp' ? 'whatsapp' : 'interno';
+  const digest = (value) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const idempotency = {
+    key: digest([quoteId, operation, source, actor.id, requestId]),
+    input: digest(input)
+  };
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quoteId}`]);
+  const result = await client.query(
+    `SELECT id, created_at, payload FROM cotacao_v2_events
+     WHERE quote_id = $1 AND type = 'rows_added' AND payload->>'source' = $2
+       AND payload->'idempotency'->>'key' = $3
+     ORDER BY id ASC LIMIT 1`,
+    [quoteId, operation, idempotency.key]
+  );
+  const previous = result.rows[0] || null;
+  if (previous && previous.payload.idempotency.input !== idempotency.input) {
+    const error = new Error('Identificador idempotente ja usado com outro conteudo.');
+    error.status = 409;
+    throw error;
+  }
+  return { idempotency, previous };
+}
+
 app.post(`${BASE_PATH}/api/internal/urgentes`, requireInternalToken, asyncRoute(async (req, res) => {
   const produto = normalizeInternalText(req.body?.produto, 220);
   const categoria = normalizeInternalText(req.body?.categoria || 'urgente geral', 120) || 'urgente geral';
@@ -4039,7 +4097,11 @@ app.post(`${BASE_PATH}/api/internal/urgentes`, requireInternalToken, asyncRoute(
     categoria
   };
   const actor = internalActor(req.body);
-  const { rows, event } = await withTransaction(pgPool, async (client) => {
+  const { rows, event, replayed } = await withTransaction(pgPool, async (client) => {
+    const { idempotency, previous } = await internalRowsReplay(
+      client, quote.id, 'miauby_urgente', req.body, actor, { produto, categoria, observacao }
+    );
+    if (previous) return { rows: previous.payload.rows, event: previous, replayed: true };
     const rows = await addRowsInTransaction(client, quote.id, 1, [rowValues]);
     const event = await appendEvent({
       quoteId: quote.id,
@@ -4047,6 +4109,7 @@ app.post(`${BASE_PATH}/api/internal/urgentes`, requireInternalToken, asyncRoute(
       payload: {
         rows,
         source: 'miauby_urgente',
+        ...(idempotency ? { idempotency } : {}),
         produto,
         observacao
       },
@@ -4054,17 +4117,20 @@ app.post(`${BASE_PATH}/api/internal/urgentes`, requireInternalToken, asyncRoute(
       clientId: INTERNAL_CLIENT_ID,
       db: client
     });
-    return { rows, event };
+    return { rows, event, replayed: false };
   });
-  io.to(`quote:${quote.id}`).emit('rows:added', { rows, eventId: Number(event.id), clientId: INTERNAL_CLIENT_ID });
-  await syncEncomendaRemindersForRows(quote.id, rows.map((row) => row.id), {
-    user: actor,
-    clientId: INTERNAL_CLIENT_ID,
-    source: 'miauby_urgente'
-  });
+  if (!replayed) {
+    io.to(`quote:${quote.id}`).emit('rows:added', { rows, eventId: Number(event.id), clientId: INTERNAL_CLIENT_ID });
+    await syncEncomendaRemindersForRows(quote.id, rows.map((row) => row.id), {
+      user: actor,
+      clientId: INTERNAL_CLIENT_ID,
+      source: 'miauby_urgente'
+    });
+  }
 
   return res.json({
     ok: true,
+    replayed,
     item: {
       id: rows[0]?.id || '',
       rowId: rows[0]?.id || '',
@@ -4104,7 +4170,11 @@ app.post(`${BASE_PATH}/api/internal/cotacoes-rapidas`, requireInternalToken, asy
 
   const quote = await getOrCreateDefaultQuote();
   const actor = internalActor(req.body);
-  const { ensured, rows, event } = await withTransaction(pgPool, async (client) => {
+  const { ensured, rows, event, replayed } = await withTransaction(pgPool, async (client) => {
+    const { idempotency, previous } = await internalRowsReplay(
+      client, quote.id, 'miauby_cotacao_rapida', req.body, actor, { fornecedor, items: normalizedItems }
+    );
+    if (previous) return { ensured: previous.payload.distributor, rows: previous.payload.rows, event: previous, replayed: true };
     const ensured = await ensureInternalDistributorColumn(quote.id, fornecedor, actor, client);
     const rowValues = normalizedItems.map(({ produto, categoria, price }) => {
       const values = { produto, quantidade: '1', categoria };
@@ -4118,6 +4188,7 @@ app.post(`${BASE_PATH}/api/internal/cotacoes-rapidas`, requireInternalToken, asy
       payload: {
         rows,
         source: 'miauby_cotacao_rapida',
+        ...(idempotency ? { idempotency, distributor: ensured } : {}),
         fornecedor,
         columnKey: ensured.column.key
       },
@@ -4125,9 +4196,9 @@ app.post(`${BASE_PATH}/api/internal/cotacoes-rapidas`, requireInternalToken, asy
       clientId: INTERNAL_CLIENT_ID,
       db: client
     });
-    return { ensured, rows, event };
+    return { ensured, rows, event, replayed: false };
   });
-  if (ensured.created) {
+  if (!replayed && ensured.created) {
     io.to(`quote:${quote.id}`).emit('columns:changed', {
       type: 'column_created',
       column: ensured.column,
@@ -4136,15 +4207,18 @@ app.post(`${BASE_PATH}/api/internal/cotacoes-rapidas`, requireInternalToken, asy
       clientId: INTERNAL_CLIENT_ID
     });
   }
-  io.to(`quote:${quote.id}`).emit('rows:added', { rows, eventId: Number(event.id), clientId: INTERNAL_CLIENT_ID });
-  await syncEncomendaRemindersForRows(quote.id, rows.map((row) => row.id), {
-    user: actor,
-    clientId: INTERNAL_CLIENT_ID,
-    source: 'miauby_cotacao_rapida'
-  });
+  if (!replayed) {
+    io.to(`quote:${quote.id}`).emit('rows:added', { rows, eventId: Number(event.id), clientId: INTERNAL_CLIENT_ID });
+    await syncEncomendaRemindersForRows(quote.id, rows.map((row) => row.id), {
+      user: actor,
+      clientId: INTERNAL_CLIENT_ID,
+      source: 'miauby_cotacao_rapida'
+    });
+  }
 
   return res.json({
     ok: true,
+    replayed,
     fornecedor,
     fornecedor_coluna: ensured.column,
     coluna_criada: ensured.created,

@@ -197,6 +197,83 @@ test('restore rolls back row and column replacement when its event fails', async
   assert.deepEqual(pool.calls.slice(-2), ['ROLLBACK', 'RELEASE']);
 });
 
+function backupRestore(rows, { foreignId = null } = {}) {
+  const pool = database();
+  const statements = [];
+  const originalQuery = pool.client.query;
+  pool.client.query = async (sql, params) => {
+    statements.push({ sql, params });
+    if (sql.includes('INSERT INTO cotacao_v2_rows') && sql.includes('ON CONFLICT (id)')) {
+      pool.calls.push(sql);
+      if (params[0] === foreignId) return { rows: [] };
+      return { rows: [{ id: params[0], position: params[2], values: JSON.parse(params[3]), version: params[4], updated_at: 'now' }] };
+    }
+    return originalQuery(sql, params);
+  };
+  const restore = loadFunction('restoreBackup', {
+    pgPool: pool, BACKUP_DIR: '.', path: { join: (...parts) => parts.join('/') },
+    fs: { readFile: async () => JSON.stringify({ kind: 'wimifarma-cotacao-v2-backup', sheet: { rows } }) },
+    isUuid: (id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id || '')),
+    normalizeColumnOrder: async () => {}
+  });
+  return { pool, statements, restore };
+}
+
+test('restore keeps row identities and dependent history instead of physically deleting rows', async () => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const { pool, statements, restore } = backupRestore([{ id, values: { produto: 'original' }, version: 2, meta: { source: 'backup' } }]);
+  const restored = await restore('cotacao-v2-test.json', 'quote');
+  assert.equal(restored[0].id, id);
+  assert.ok(!pool.calls.some((sql) => /DELETE FROM cotacao_v2_(rows|encomenda_reminders|falteiro_commands|encomenda_commands)\b/.test(sql)));
+  const deletion = statements.find(({ sql }) => sql.includes('SET deleted_at = now()'));
+  assert.match(deletion.sql, /quote_id = \$1 AND deleted_at IS NULL AND id <> ALL\(\$2::uuid\[\]\)/);
+  assert.equal(JSON.stringify(deletion.params), JSON.stringify(['quote', [id]]));
+  const upsert = statements.find(({ sql }) => sql.includes('ON CONFLICT (id)'));
+  assert.match(upsert.sql, /deleted_at = NULL/);
+  assert.match(upsert.sql, /meta = EXCLUDED.meta/);
+  assert.match(upsert.sql, /GREATEST\(cotacao_v2_rows.version \+ 1, EXCLUDED.version\)/);
+  assert.match(upsert.sql, /WHERE cotacao_v2_rows.quote_id = EXCLUDED.quote_id/);
+  assert.ok(pool.calls.includes('COMMIT'));
+});
+
+test('restore normalizes duplicate and invalid positions in backup order', async () => {
+  const ids = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
+  const { statements, restore } = backupRestore([
+    { id: ids[0], position: -10 }, { id: ids[1], position: -10 }, { position: 'invalid' }
+  ]);
+  await restore('cotacao-v2-test.json', 'quote');
+  const inserts = statements.filter(({ sql }) => sql.includes('INSERT INTO cotacao_v2_rows'));
+  assert.deepEqual(inserts.map(({ params }) => params[params.length === 6 ? 2 : 1]), [1, 2, 3]);
+});
+
+test('restore rejects a row UUID belonging to another quote and rolls back before its event', async () => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const { pool, restore } = backupRestore([{ id }], { foreignId: id });
+  let eventCalled = false;
+  await assert.rejects(restore('cotacao-v2-test.json', 'quote', async () => { eventCalled = true; }),
+    (error) => error.status === 422 && /outra cotacao/.test(error.message));
+  assert.equal(eventCalled, false);
+  assert.ok(!pool.calls.includes('COMMIT'));
+  assert.deepEqual(pool.calls.slice(-2), ['ROLLBACK', 'RELEASE']);
+});
+
+test('restore rejects repeated UUIDs regardless of case before changing the quote', async () => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const { pool, restore } = backupRestore([{ id }, { id: id.toUpperCase() }]);
+  await assert.rejects(restore('cotacao-v2-test.json', 'quote'),
+    (error) => error.status === 422 && /duplicados/.test(error.message));
+  assert.equal(pool.calls.length, 0);
+});
+
+test('restore of an empty backup soft-deletes active rows and retains one blank row', async () => {
+  const { statements, restore } = backupRestore([]);
+  const restored = await restore('cotacao-v2-test.json', 'quote');
+  const deletion = statements.find(({ sql }) => sql.includes('SET deleted_at = now()'));
+  assert.equal(JSON.stringify(deletion.params), JSON.stringify(['quote', []]));
+  assert.equal(restored.length, 1);
+  assert.ok(statements.some(({ sql }) => /VALUES \(\$1, 1, '\{\}'::jsonb\)/.test(sql)));
+});
+
 test('quote reminder query failure stays best effort after committed import', async () => {
   const warnings = [];
   const sync = loadFunction('syncEncomendaRemindersForQuote', {

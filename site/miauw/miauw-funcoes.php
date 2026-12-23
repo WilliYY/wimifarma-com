@@ -4229,7 +4229,7 @@ function miauw_queue_confirmation(string $tool, array $command, ?string $summary
     if ($userId === null && (int) ($actor['user_id'] ?? 0) > 0) {
         $userId = (int) $actor['user_id'];
     }
-    if (in_array($tool, array('registrar_sangria', 'criar_lancamento_financeiro', 'criar_encomenda_cotacao'), true)
+    if (in_array($tool, array('registrar_sangria', 'criar_lancamento_financeiro', 'criar_encomenda_cotacao', 'criar_cotacao_urgente', 'criar_cotacao_rapida'), true)
         && trim((string) ($command['idempotency_key'] ?? '')) === '') {
         $command['idempotency_key'] = 'miauby-confirmation:' . $id . ':user-' . max(0, (int) $userId);
     }

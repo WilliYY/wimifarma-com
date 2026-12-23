@@ -60,7 +60,7 @@ function fixture(api = async () => ({ eventId: 10, version: 2, cells: [] })) {
     flushDeferredRemoteRender() {},
     updatePresence() {}, scheduleActiveEditAutosave() {},
   };
-  const names = ['rememberEventId', 'deferRemoteRender', 'renderTable', 'refreshRenderedRow',
+  const names = ['columnLetter', 'collapsedTail', 'rememberEventId', 'deferRemoteRender', 'renderTable', 'refreshRenderedRow',
     'refreshRenderedRows', 'applyLocalCellValue', 'hasPendingSaves', 'hasUnsavedWork', 'applyRemoteRowDeleted', 'applyRemoteColumnChange',
     'updateDraftRetryControl', 'updateDraftRecoveryPanel', 'discardUnsavedDraft', 'rememberUnsavedDraft', 'retryUnsavedDrafts',
     'updatePendingSaveStatus', 'setCellValue', 'saveCellsBatch', 'applyRemoteCellUpdate', 'reloadSheet',
@@ -68,6 +68,43 @@ function fixture(api = async () => ({ eventId: 10, version: 2, cells: [] })) {
   vm.createContext(sandbox);
   vm.runInContext(names.map(definition).filter(Boolean).join('\n'), sandbox);
   return { sandbox, state, rows, input, elements, statuses, replacements: () => replacements };
+}
+
+test('cinco vazias no fim preservam dados, formatação e seleção', () => {
+  const { sandbox: { collapsedTail, columnLetter } } = fixture();
+  const rows = Array.from({ length: 610 }, (_, id) => ({ id: String(id), values: {} }));
+  assert.equal(collapsedTail(rows, []).size, 605);
+  rows[334].values.produto = 'Medicamento';
+  assert.equal(collapsedTail(rows, []).size, 270);
+  assert.equal(collapsedTail(rows, [{ rowId: '552' }]).size, 52);
+  assert.equal(collapsedTail(rows, [], '609').size, 0);
+  assert.deepEqual([0, 25, 26, 51, 52].map(columnLetter), ['A', 'Z', 'AA', 'AZ', 'BA']);
+});
+
+for (const direction of ['undo', 'redo']) {
+  test(direction + ' mantém a ação se a gravação falhar e ignora cliques simultâneos', async () => {
+    const action = { id: 1 };
+    const source = [action];
+    const target = [];
+    let attempts = 0;
+    const sandbox = {
+      state: direction === 'undo' ? { history: source, future: target } : { history: target, future: source },
+      undoButton: {}, redoButton: {}, status() {},
+      async applyHistoryAction() {
+        attempts += 1;
+        if (attempts === 1) throw new Error('interrompido');
+      }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(['moveHistory', 'updateUndoButtons'].map(definition).join('\n'), sandbox);
+    await assert.rejects(sandbox.moveHistory(direction), /interrompido/);
+    assert.deepEqual(source, [action]);
+    assert.deepEqual(target, []);
+    await Promise.all([sandbox.moveHistory(direction), sandbox.moveHistory(direction)]);
+    assert.equal(attempts, 2);
+    assert.deepEqual(source, []);
+    assert.deepEqual(target, [action]);
+  });
 }
 
 test('redesenho completo e da linha preserva o campo ativo e adia o DOM', () => {

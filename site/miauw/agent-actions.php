@@ -384,7 +384,7 @@ function miauw_agent_actions_execute(array $body): array
     if ($contextUsername !== '') {
         $command['username'] = $contextUsername;
     }
-    if ($tool === 'criar_encomenda_cotacao') {
+    if (in_array($tool, array('criar_encomenda_cotacao', 'criar_cotacao_urgente', 'criar_cotacao_rapida'), true)) {
         $command['source'] = 'whatsapp';
         $command['idempotency_key'] = 'miauby-whatsapp-confirmation:'
             . ($confirmationId !== '' ? $confirmationId : substr(miauw_trace_new_id(), 0, 8))

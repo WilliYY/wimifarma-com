@@ -2,16 +2,107 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import crypto from 'node:crypto';
 import { withTransaction } from './db-transaction.js';
 
 const source = fs.readFileSync(new URL('./server.js', import.meta.url), 'utf8');
 const anchorRowId = '00000000-0000-4000-8000-000000000001';
+
+for (const [path, input] of [
+  ['/api/internal/urgentes', { produto: 'A' }],
+  ['/api/internal/cotacoes-rapidas', { fornecedor: 'A', itens: [{ produto: 'A', preco: '12,00' }] }]
+]) {
+  test(`${path}: retry after post-commit failure returns the original write without side effects`, async () => {
+    const body = { ...input, request_id: 'confirmation-test-1', source: 'interno' };
+    const f = fixture(path, body, { existingColumn: false });
+    let reminders = 0;
+    f.sandbox.syncEncomendaRemindersForRows = async () => { reminders += 1; throw new Error('post-commit unavailable'); };
+    await assert.rejects(f.run(), /post-commit unavailable/);
+    const count = f.committed();
+    const eventCount = f.events.length;
+    const emittedCount = f.emitted.length;
+    const original = f.events.find(event => event.payload?.idempotency);
+    assert.ok(original);
+    assert.ok(!JSON.stringify(original).includes(body.request_id), 'raw key must never reach event consumers');
+    await f.run();
+    assert.equal(f.res.body.replayed, true);
+    assert.equal(f.res.body.eventId, Number(original.id));
+    assert.equal(f.res.body.rows[0].id, original.payload.rows[0].id);
+    assert.equal(f.committed(), count);
+    assert.equal(f.events.length, eventCount);
+    assert.equal(f.emitted.length, emittedCount);
+    assert.equal(reminders, 1);
+  });
+
+  test(`${path}: changing content under the same key rejects without another write`, async () => {
+    const body = { ...input, request_id: 'confirmation-test-2' };
+    const f = fixture(path, body);
+    await f.run();
+    const count = f.committed();
+    if (body.itens) body.itens = [{ produto: 'B' }];
+    else body.produto = 'B';
+    await assert.rejects(f.run(), error => error.status === 409);
+    assert.equal(f.committed(), count);
+    assert.equal(f.calls.at(-2), 'ROLLBACK');
+  });
+
+  test(`${path}: actor, source and new key separate legitimate equal operations`, async () => {
+    const body = { ...input, request_id: 'confirmation-test-3', usuario_id: 1 };
+    const f = fixture(path, body);
+    await f.run();
+    body.usuario_id = 2;
+    await f.run();
+    body.source = 'whatsapp';
+    await f.run();
+    body.request_id = 'confirmation-test-4';
+    await f.run();
+    assert.equal(f.committed(), 4);
+    assert.equal(f.events.length, 4);
+    assert.equal(new Set(f.events.map(event => event.payload.idempotency.key)).size, 4);
+  });
+
+  test(`${path}: missing stable key preserves legacy and overlong keys reject`, async () => {
+    const body = { ...input };
+    const f = fixture(path, body);
+    await f.run();
+    await f.run();
+    assert.equal(f.committed(), 2);
+    body.request_id = 'a'.repeat(161);
+    await assert.rejects(f.run(), error => error.status === 422);
+    assert.equal(f.committed(), 2);
+  });
+
+  test(`${path}: idempotency_key alias replays and unidentified actors preserve legacy`, async () => {
+    const body = { ...input, idempotency_key: 'confirmation-alias' };
+    const f = fixture(path, body);
+    await f.run();
+    await f.run();
+    assert.equal(f.res.body.replayed, true);
+    assert.equal(f.committed(), 1);
+    body.usuario_id = 0;
+    await f.run();
+    await f.run();
+    assert.equal(f.committed(), 3);
+  });
+}
+
+test('Miauby write operations never share an idempotency scope', async () => {
+  const f = fixture('/api/internal/urgentes', { produto: 'A' });
+  const body = { request_id: 'same-confirmation', source: 'interno' };
+  const client = { query: async () => ({ rows: [] }) };
+  const actor = { id: 1 };
+  const urgent = await f.sandbox.internalRowsReplay(client, 'quote', 'miauby_urgente', body, actor, {});
+  const quick = await f.sandbox.internalRowsReplay(client, 'quote', 'miauby_cotacao_rapida', body, actor, {});
+  assert.notEqual(urgent.idempotency.key, quick.idempotency.key);
+});
 
 function fixture(path, body, { failEvent = false, failCommit = false, failAudit = false, failRows = false, failRowsEvent = false, existingColumn = true } = {}) {
   const calls = [];
   const emitted = [];
   const pendingMutations = [];
   const committedMutations = [];
+  const events = [];
+  const pendingEvents = [];
   const column = { key: 'fornecedor_a', label: 'A' };
   let columnExists = existingColumn;
   let handler;
@@ -26,8 +117,12 @@ function fixture(path, body, { failEvent = false, failCommit = false, failAudit 
         committed += pending;
         pending = 0;
         committedMutations.push(...pendingMutations.splice(0));
+        events.push(...pendingEvents.splice(0));
       }
-      if (sql === 'ROLLBACK') { pending = 0; pendingMutations.length = 0; columnExists = existingColumn; }
+      if (sql === 'ROLLBACK') { pending = 0; pendingMutations.length = 0; pendingEvents.length = 0; columnExists = existingColumn; }
+      if (sql.includes("payload->'idempotency'->>'key'")) {
+        return { rows: events.filter(event => event.payload.source === params[1] && event.payload.idempotency?.key === params[2]) };
+      }
       if (sql.includes('MAX(position)')) return { rows: [{ position: 1 }] };
       if (sql.includes('INSERT INTO cotacao_v2_columns')) { pendingMutations.push('column'); columnExists = true; }
       if (sql.includes('INSERT INTO cotacao_v2_column_audit')) {
@@ -48,12 +143,12 @@ function fixture(path, body, { failEvent = false, failCommit = false, failAudit 
     release() { calls.push('RELEASE'); }
   };
   const sandbox = vm.createContext({
-    BASE_PATH: '/cotacao', INTERNAL_CLIENT_ID: 'miauby', withTransaction,
+    BASE_PATH: '/cotacao', INTERNAL_CLIENT_ID: 'miauby', withTransaction, crypto,
     pgPool: { connect: async () => client },
     requireApiAuth() {}, verifyCsrf() {}, requireInternalToken() {}, asyncRoute: fn => fn,
     app: { post(_path, ...handlers) { handler = handlers.at(-1); } },
     getOrCreateDefaultQuote: async () => { calls.push('QUOTE'); return { id: 'quote' }; },
-    internalActor: () => ({ id: 1, username: 'tester' }),
+    internalActor: body => ({ id: body.usuario_id ?? 1, username: 'tester' }),
     normalizeInternalText: value => String(value || '').trim(),
     internalMoneyCell: value => String(value || ''),
     visibleColumns: async (_quoteId, db) => { assert.equal(db, client); return columnExists ? [column] : []; },
@@ -67,16 +162,18 @@ function fixture(path, body, { failEvent = false, failCommit = false, failAudit 
     logColumnAudit: async ({ db }) => { assert.equal(db, client); await db.query('INSERT INTO cotacao_v2_column_audit'); },
     syncEncomendaRemindersForRows: async () => { calls.push('REMINDERS'); },
     io: { to: () => ({ emit(type, payload) { assert.ok(calls.includes('COMMIT')); assert.equal(pending, 0); calls.push('EMIT'); emitted.push({ type, payload }); } }) },
-    appendEvent: async ({ db, type }) => {
+    appendEvent: async ({ db, type, payload }) => {
       assert.equal(db, client, 'event must share the row transaction');
       calls.push('EVENT');
       if (failEvent) throw new Error('event failed');
       if (failRowsEvent && type === 'rows_added') throw new Error('rows event failed');
       pendingMutations.push(type);
-      return { id: type === 'column_created' ? '7' : '8', created_at: '2026-12-23' };
+      const event = { id: type === 'column_created' ? '7' : String(8 + events.length), created_at: '2026-12-23', payload };
+      pendingEvents.push(event);
+      return event;
     }
   });
-  for (const name of ['addRowsInTransaction', 'insertRowsAtInTransaction', 'ensureInternalDistributorColumn', 'isUuid']) {
+  for (const name of ['addRowsInTransaction', 'insertRowsAtInTransaction', 'ensureInternalDistributorColumn', 'internalRowsReplay', 'isUuid']) {
     const start = source.search(new RegExp(`(?:async )?function ${name}\\(`));
     const next = source.slice(start + 1).search(/\n(?:(?:async )?function |app\.)/);
     vm.runInContext(source.slice(start, start + 1 + next), sandbox);
@@ -86,7 +183,7 @@ function fixture(path, body, { failEvent = false, failCommit = false, failAudit 
   vm.runInContext(source.slice(start, source.indexOf('\n}));', start) + 5), sandbox);
   const req = { body, session: { user: { id: 1, username: 'tester' } } };
   const res = { status(code) { this.code = code; return this; }, json(value) { this.body = value; return this; } };
-  return { run: () => handler(req, res), res, calls, emitted, committedMutations, committed: () => committed };
+  return { run: () => handler(req, res), res, calls, emitted, events, sandbox, committedMutations, committed: () => committed };
 }
 
 for (const [path, maximum] of [['/api/rows', 200], ['/api/rows/insert', 50]]) {

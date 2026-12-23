@@ -6,6 +6,8 @@
   const table = document.getElementById('sheetTable');
   const sheetWrap = document.getElementById('sheetWrap');
   const searchInput = document.getElementById('searchInput');
+  const cellAddress = document.getElementById('cellAddress');
+  const cellPreview = document.getElementById('cellPreview');
   const rowCountBadge = document.getElementById('rowCountBadge');
   const historyButton = document.getElementById('historyButton');
   const presenceCount = document.getElementById('presenceCount');
@@ -612,7 +614,7 @@
     return { label: winners[0].label, keys: [winners[0].key] };
   }
 
-  function rowMatchesView(row) {
+  function rowMatchesView(row, styles) {
     const term = state.search.trim().toLowerCase();
     if (term) {
       const haystack = [
@@ -630,7 +632,8 @@
       const value = filterValueKey(key, rawValue);
       if (!filter.has(value)) return false;
     }
-    const styles = styleMap();
+    if (!filterKeys.some(key => state.colorFilters[key])) return true;
+    styles ||= styleMap();
     const winner = computeWinner(row);
     for (const key of filterKeys) {
       const filter = state.colorFilters[key];
@@ -643,10 +646,25 @@
     return true;
   }
 
+  function collapsedTail(rows, styles, activeId) {
+    const marked = new Set(styles.map(style => style.rowId).filter(Boolean));
+    let end = rows.length;
+    while (end > 0) {
+      const row = rows[end - 1];
+      if (marked.has(row.id) || row.id === activeId ||
+          Object.values(row.values || {}).some(value => String(value ?? '').trim())) break;
+      end -= 1;
+    }
+    return new Set(rows.slice(end + 5).map(row => row.id));
+  }
+
   function getVisibleRows() {
-    return state.rows.filter((row) => {
+    const rows = state.collapsed?.size ? state.rows.filter(row => !state.collapsed.has(row.id)) : state.rows;
+    if (!hasActiveViewFilter()) return rows;
+    const styles = styleMap();
+    return rows.filter((row) => {
       if (state.pinnedRows.has(row.id)) return true;
-      return rowMatchesView(row);
+      return rowMatchesView(row, styles);
     });
   }
 
@@ -740,7 +758,7 @@
   }
 
   function gridRows() {
-    return hasActiveViewFilter() ? getVisibleRows() : state.rows;
+    return getVisibleRows();
   }
 
   function styleMap() {
@@ -1263,7 +1281,25 @@
     updatePresence(false);
   }
 
+  function columnLetter(index) {
+    let name = '';
+    for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+      name = String.fromCharCode(65 + (n - 1) % 26) + name;
+    }
+    return name;
+  }
+
+  function updateCellBar() {
+    const { row, col } = coordsFor(state.activeCell?.rowId, state.activeCell?.columnKey);
+    const valid = row >= 0 && col >= 0;
+    cellAddress.textContent = valid ? columnLetter(col) + (row + 1) : '—';
+    const editing = valid && state.editing?.rowId === state.activeCell.rowId
+      && state.editing.columnKey === state.activeCell.columnKey;
+    cellPreview.value = editing ? state.editing.input.value : valid ? valueOf(state.rows[row], state.columns[col]) : '';
+  }
+
   function updateSelectionClasses() {
+    updateCellBar();
     table.querySelectorAll('.is-selected, .is-active-cell, .is-active-row-header, .is-selected-header, .is-selected-row, .is-fill-preview').forEach((node) => {
       node.classList.remove('is-selected', 'is-active-cell', 'is-active-row-header', 'is-selected-header', 'is-selected-row', 'is-fill-preview');
     });
@@ -1388,6 +1424,7 @@
   }
 
   function updateRenderedCell(rowId, columnKey, value) {
+    if (state.activeCell?.rowId === rowId) updateCellBar();
     const input = table.querySelector(`[data-row-id="${rowId}"][data-column-key="${columnKey}"] .sheet-input`);
     if (input && !input.classList.contains('is-editing')) {
       input.value = value;
@@ -1407,7 +1444,7 @@
     if (!column || !header || (header.querySelector('.column-title-editor') && options.force !== true)) return;
     const width = clampColumnWidth(column.width || 160);
     header.style.width = `${width}px`;
-    header.innerHTML = `<span class="column-title">${esc(column.label)}</span>${headerFilterButton(column)}
+    header.innerHTML = `<span class="column-letter">${columnLetter(state.columns.indexOf(column))}</span><span class="column-title">${esc(column.label)}</span>${headerFilterButton(column)}
       <button type="button" class="resize-handle" data-resize-column="${esc(column.key)}" aria-label="Redimensionar ${esc(column.label)}" title="Arraste para ajustar"></button>`;
     updateSelectionClasses();
   }
@@ -1479,7 +1516,8 @@
   }
 
   function updateRowCountBadge(rows = getVisibleRows()) {
-    rowCountBadge.textContent = `${nonEmptyRowCount(rows)} linha(s) com dados`;
+    const count = nonEmptyRowCount(rows);
+    rowCountBadge.textContent = count === 1 ? '1 item' : count + ' itens';
   }
 
   function refreshSimilarProductHighlights() {
@@ -1603,6 +1641,13 @@
       return;
     }
     const visibleRows = getVisibleRows();
+    if (!visibleRows.some(row => row.id === state.activeCell?.rowId)) {
+      const column = colByKey(state.activeCell?.columnKey) || state.columns[0];
+      state.activeCell = visibleRows.length && column ? { rowId: visibleRows[0].id, columnKey: column.key } : null;
+      state.anchorCell = state.activeCell;
+      state.selectionScope = null;
+      state.selectedRange = null;
+    }
     const styles = styleMap();
     const colgroup = [
       '<col style="width:52px;min-width:52px;max-width:52px">',
@@ -1611,9 +1656,9 @@
         return `<col data-column-key="${esc(column.key)}" style="width:${width}px;min-width:${width}px;max-width:${width}px">`;
       })
     ].join('');
-    const head = state.columns.map((column) => (
+    const head = state.columns.map((column, index) => (
       `<th data-column-key="${esc(column.key)}" style="width:${clampColumnWidth(column.width || 160)}px">
-        <span class="column-title">${esc(column.label)}</span>${headerFilterButton(column)}
+        <span class="column-letter">${columnLetter(index)}</span><span class="column-title">${esc(column.label)}</span>${headerFilterButton(column)}
         <button type="button" class="resize-handle" data-resize-column="${esc(column.key)}" aria-label="Redimensionar ${esc(column.label)}" title="Arraste para ajustar"></button>
       </th>`
     )).join('');
@@ -1843,6 +1888,7 @@
     state.rows = data.rows || [];
     state.rules = data.rules || [];
     state.styles = data.styles || [];
+    state.collapsed = collapsedTail(state.rows, state.styles);
     state.presence = data.presence || [];
     state.lastEventId = Number(data.lastEventId || 0);
     state.snapshotEventId = state.lastEventId;
@@ -1870,6 +1916,7 @@
       return false;
     }
     if (eventId) state.cellEventIds.set(key, eventId);
+    state.collapsed?.delete(payload.rowId);
     if (state.editing && state.editing.rowId === payload.rowId && state.editing.columnKey === payload.columnKey) {
       row.values = { ...(row.values || {}), [payload.columnKey]: payload.value };
       row.version = Math.max(Number(row.version || 0), Number(payload.version || 0));
@@ -1929,6 +1976,7 @@
 
   function applyRemoteRowDeleted(rowId) {
     if (!rowId) return false;
+    state.collapsed?.delete(rowId);
     if (state.editing?.rowId === rowId) {
       rememberUnsavedDraft(rowId, state.editing.columnKey, state.editing.input.value, state.editing.originalValue);
       updatePendingSaveStatus();
@@ -1945,6 +1993,7 @@
 
   function applyRemoteStyleUpdated(style) {
     if (!style?.styleKey) return false;
+    if (style.rowId) state.collapsed?.delete(style.rowId);
     state.styles = state.styles.filter((item) => item.styleKey !== style.styleKey);
     state.styles.push(style);
     return true;
@@ -2170,7 +2219,7 @@
   }
 
   function socketConnect() {
-    if (state.sessionInvalid || state.socket || !window.io || !state.quote?.id) return;
+    if (state.sessionInvalid || state.socket || !state.quote?.id) return;
     if (!state.sessionCheckTimer) {
       state.sessionCheckTimer = window.setInterval(() => {
         if (document.visibilityState === 'visible') void checkTabSession();
@@ -2180,6 +2229,7 @@
       });
       window.addEventListener('focus', () => { void checkTabSession(); });
     }
+    if (!window.io) return;
     const socket = window.io({ path: `${basePath}/socket.io` });
     state.socket = socket;
     socket.on('connect', () => {
@@ -2327,6 +2377,7 @@
     state.snapshotEventId = state.lastEventId;
     state.highestObservedEventId = Math.max(state.highestObservedEventId, state.lastEventId);
     state.cellEventIds.clear();
+    state.collapsed = collapsedTail(state.rows, state.styles, state.activeCell?.rowId);
     state.snapshotPending = false;
     renderPresence();
     renderRules();
@@ -3094,25 +3145,34 @@
     }
   }
 
-  async function undo() {
-    const action = state.history.pop();
+  async function moveHistory(direction) {
+    if (state.movingHistory || state.sessionInvalid) return;
+    const source = direction === 'undo' ? state.history : state.future;
+    const target = direction === 'undo' ? state.future : state.history;
+    const index = source.length - 1;
+    const action = source[index];
     if (!action) return;
-    await applyHistoryAction(action, 'undo');
-    state.future.push(action);
+    state.movingHistory = true;
     updateUndoButtons();
+    try {
+      await applyHistoryAction(action, direction);
+      source.splice(index, 1);
+      target.push(action);
+    } catch (error) {
+      status('A alteração não foi confirmada por inteiro. Confira a seleção e os rascunhos antes de repetir.', 'error');
+      throw error;
+    } finally {
+      state.movingHistory = false;
+      updateUndoButtons();
+    }
   }
 
-  async function redo() {
-    const action = state.future.pop();
-    if (!action) return;
-    await applyHistoryAction(action, 'redo');
-    state.history.push(action);
-    updateUndoButtons();
-  }
+  function undo() { return moveHistory('undo'); }
+  function redo() { return moveHistory('redo'); }
 
   function updateUndoButtons() {
-    undoButton.disabled = state.history.length === 0;
-    redoButton.disabled = state.future.length === 0;
+    undoButton.disabled = state.movingHistory || state.history.length === 0;
+    redoButton.disabled = state.movingHistory || state.future.length === 0;
   }
 
   async function addRows(anchorRowId, placement, count) {
@@ -3155,6 +3215,16 @@
     const confirmed = [];
     state.pendingBatchSaves += 1;
     try {
+      // Reuse old empty rows only when they follow the current end of the grid.
+      if (state.collapsed?.size) {
+        let start = state.rows.length;
+        while (start && state.collapsed.has(state.rows[start - 1].id)) start -= 1;
+        for (const row of state.rows.slice(start, start + count)) {
+          state.collapsed.delete(row.id);
+          confirmed.push(row);
+        }
+        if (confirmed.length) appendRenderedRows(confirmed);
+      }
       while (confirmed.length < count) {
         const size = Math.min(200, count - confirmed.length);
         const existing = new Set(state.rows.map(row => row.id));
@@ -3975,9 +4045,32 @@
     status(error?.message || 'Falha na acao.', 'error');
   }
 
+  function bindSheetTypography() {
+    for (const [id, property, unit] of [['sheetFont', '--sheet-font', ''], ['sheetSize', '--sheet-size', 'px']]) {
+      const control = document.getElementById(id);
+      const key = 'wimi.cotacao.' + id;
+      try {
+        const saved = localStorage.getItem(key);
+        if (Array.from(control.options).some(option => option.value === saved)) control.value = saved;
+      } catch { /* Storage can be disabled on shared terminals. */ }
+      table.style.setProperty(property, control.value + unit);
+      control.addEventListener('change', () => {
+        table.style.setProperty(property, control.value + unit);
+        try { localStorage.setItem(key, control.value); } catch { /* Keep the selection for this tab. */ }
+        scheduleSheetAutosize();
+      });
+    }
+  }
+
   function bindEvents() {
+    bindSheetTypography();
+    table.tabIndex = -1;
     table.addEventListener('mousedown', async (event) => {
       if (event.target.closest('.column-title-editor')) return;
+      if (event.button === 0 && !state.editing && !state.renamingColumn
+          && !event.target.closest('button') && event.target.closest('td.sheet-cell, th')) {
+        table.focus({ preventScroll: true });
+      }
       if (state.renamingColumn) {
         await commitColumnRename(true);
       }
@@ -3991,12 +4084,7 @@
         document.body.classList.add('is-fill-dragging');
         return;
       }
-      const filterButton = event.target.closest('.filter-button');
-      if (filterButton) {
-        event.preventDefault();
-        openFilter(filterButton.dataset.filterColumn, filterButton);
-        return;
-      }
+      if (event.target.closest('.filter-button')) return;
       const resizeHandle = event.target.closest('.resize-handle');
       if (resizeHandle) {
         startColumnResize(event, resizeHandle.dataset.resizeColumn);
@@ -4073,7 +4161,19 @@
       }
     });
 
+    table.addEventListener('click', (event) => {
+      const button = event.target.closest('.filter-button');
+      if (!button) return;
+      if (!filterMenu.hidden && filterMenu.dataset.column === button.dataset.filterColumn) {
+        filterMenu.hidden = true;
+        return;
+      }
+      filterMenu.dataset.column = button.dataset.filterColumn;
+      openFilter(button.dataset.filterColumn, button);
+    });
+
     table.addEventListener('dblclick', (event) => {
+      if (event.target.closest('.filter-button, .resize-handle, .column-title-editor')) return;
       const header = event.target.closest('th[data-column-key]');
       if (header) {
         event.preventDefault();
@@ -4106,6 +4206,7 @@
     table.addEventListener('input', (event) => {
       if (!event.target.classList?.contains('sheet-input')) return;
       scheduleAutosizeInput(event.target);
+      updateCellBar();
       if (!event.isComposing) markActiveEditDirty(event.target);
     });
 
@@ -4177,6 +4278,18 @@
     });
 
     document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        closeMenus();
+        paintPalette.hidden = true;
+        clearPaintMode();
+      }
+      if (event.target.closest?.('button, a, dialog, #filterMenu, #contextMenu')) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && !state.editing) {
+        event.preventDefault();
+        searchInput.focus();
+        searchInput.select();
+        return;
+      }
       if (isTextEntryTarget(event.target) || state.editing) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault();
@@ -4380,7 +4493,11 @@
     addRowsFooterButton.addEventListener('click', async () => {
       addRowsFooterButton.disabled = true;
       try {
-        await appendRows(20);
+        const added = await appendRows(5);
+        if (hasActiveViewFilter()) {
+          pinRowsForCurrentFilter(added);
+          renderTable();
+        }
         sheetWrap.scrollTo({ top: sheetWrap.scrollHeight, behavior: 'smooth' });
       } catch (error) {
         status(error.message || 'Confira as linhas antes de tentar novamente.', 'error');

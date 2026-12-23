@@ -1,5 +1,7 @@
 # 21 - Miauby WhatsApp
 
+Ao confirmar uma inclusão de urgente ou cotação rápida, use a mesma chave para as tentativas da mesma confirmação. O canal, o operador e a operação fazem parte da identidade. Dois comandos distintos com o mesmo produto podem ser legítimos. A Cotação registra o identificador em forma de resumo no evento confirmado e reaproveita a resposta enquanto o evento existir. Uma repetição não deve criar outra linha nem disparar nova sincronização de lembretes. Consulte [Cotação V2](20-cotacao-v2.md).
+
 Ponte restrita de alertas do Wimifarma BR: contrato, rede e idempotencia em [37 - Miauby commerce bridge](37-miauby-commerce-bridge.md).
 
 ## O que esta parte documenta

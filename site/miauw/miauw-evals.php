@@ -1247,6 +1247,25 @@ miauw_eval_add('confirmacao_financeira_tem_idempotencia_propria', static functio
     miauw_eval_reset_action_state();
 });
 
+miauw_eval_add('confirmacao_cotacao_tem_idempotencia_propria', static function (): void {
+    foreach (array('criar_cotacao_urgente', 'criar_cotacao_rapida') as $tool) {
+        miauw_eval_reset_action_state();
+        $command = array('produto' => 'Teste', 'fornecedor' => 'Teste', 'itens' => array(array('produto' => 'Teste')));
+        $first = miauw_queue_confirmation($tool, $command, 'Eval sem escrita real', 1);
+        $pending = $_SESSION['miauw_pending_confirm_action'] ?? array();
+        $firstKey = (string) ($pending['command']['idempotency_key'] ?? '');
+        miauw_eval_assert_contains('miauby-confirmation:' . (string) $first['id'], $firstKey, 'A chave precisa acompanhar a confirmacao da Cotacao.');
+        miauw_eval_assert_same($firstKey, (string) ($_SESSION['miauw_pending_confirm_action']['command']['idempotency_key'] ?? ''), 'A confirmacao pendente precisa preservar a chave.');
+        miauw_queue_confirmation($tool, $command, 'Eval sem escrita real', 1);
+        $secondKey = (string) ($_SESSION['miauw_pending_confirm_action']['command']['idempotency_key'] ?? '');
+        miauw_eval_assert($firstKey !== $secondKey, 'Duas operacoes iguais precisam de chaves distintas.');
+        $command['idempotency_key'] = $firstKey;
+        miauw_queue_confirmation($tool, $command, 'Eval sem escrita real', 1);
+        miauw_eval_assert_same($firstKey, (string) ($_SESSION['miauw_pending_confirm_action']['command']['idempotency_key'] ?? ''), 'Uma chave existente nao pode ser substituida.');
+        miauw_eval_reset_action_state();
+    }
+});
+
 miauw_eval_add('fase5_traces_diagnostico', static function (): void {
     miauw_ensure_schema();
     miauw_trace_set_context(miauw_trace_new_id(), 0, 1, 0);

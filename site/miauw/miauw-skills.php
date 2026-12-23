@@ -4950,6 +4950,8 @@ function miauw_skill_create_cotacao_urgente_v2(array $command, string $product, 
         'produto' => $product,
         'categoria' => $category,
         'observacao' => $observation,
+        'request_id' => trim((string) ($command['idempotency_key'] ?? '')),
+        'source' => (string) (($command['source'] ?? '') === 'whatsapp' ? 'whatsapp' : 'interno'),
     );
 
     if (isset($command['usuario_id'])) {
@@ -5170,6 +5172,8 @@ function miauw_skill_create_cotacao_rapida(array $command): array
     $payload = array(
         'fornecedor' => $supplierName,
         'itens' => $payloadItems,
+        'request_id' => trim((string) ($command['idempotency_key'] ?? '')),
+        'source' => (string) (($command['source'] ?? '') === 'whatsapp' ? 'whatsapp' : 'interno'),
     );
     if (isset($command['usuario_id'])) {
         $payload['usuario_id'] = (int) $command['usuario_id'];

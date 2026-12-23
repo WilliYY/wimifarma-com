@@ -1,5 +1,21 @@
 # 20 - Cotacao V2
 
+## Grade e navegação
+
+A planilha nova começa com cinco linhas. Na abertura de uma planilha existente, permanecem visíveis os dados, a formatação e até cinco linhas vazias no fim. As linhas excedentes continuam no banco com os mesmos IDs. **Adicionar 5 linhas** e a colagem reaproveitam as vazias disponíveis no final. Com filtros, a extensão manual mantém as linhas novas visíveis. Uma edição recebida de outra aba revela a linha correspondente.
+
+As letras das colunas e o número original da linha formam o endereço da seleção. A barra exibe o conteúdo da célula. Clique para selecionar, use F2 ou clique duas vezes para editar. Ctrl+F pesquisa na planilha. Fonte e tamanho são preferências visuais do navegador. Não grave dados da planilha ou rascunhos no armazenamento do navegador.
+
+Desfazer e refazer aguardam a confirmação da operação antes de mover o item no histórico. Se um lote falhar, verifique as células já gravadas e os rascunhos antes de repetir.
+
+## Persistência e recuperação
+
+O servidor inicializa a grade sob o mesmo bloqueio transacional da cotação. Na restauração, atualiza ou reativa as linhas pelos IDs originais, mantém a versão crescente e marca as ausentes como excluídas. Uma linha de outra cotação ou um ID duplicado interrompe a operação. Os vínculos com comandos e lembretes permanecem no banco, inclusive para linhas excluídas logicamente.
+
+Nas rotas internas de urgentes e cotação rápida, a repetição da mesma confirmação identificada reutiliza o resultado gravado. A chave inclui cotação, operação, origem, ator e identificador do pedido. Repetir a chave com outro conteúdo retorna 409. Sem ator ou identificador estável, o fluxo legado não tem garantia de deduplicação.
+
+Para esta planilha, preserve PostgreSQL como fonte dos dados e eventos, Node.js e Express na API, Redis nas sessões e presença e Socket.IO para as notificações. A entrega de uma mensagem do socket não comprova que todas as alterações anteriores chegaram. O cliente confirma a sequência por snapshot e delta. A decisão está em [Backend Wimifarma](decisoes/2026-11-22-backend-wimifarma.md).
+
 ## Integridade da edição
 
 Ao colar uma lista maior que a grade, a tela acrescenta até 200 linhas por pedido e confere os IDs devolvidos. A colagem usa as linhas selecionadas originalmente e as confirmadas para esse operador, mesmo se outro usuário inserir linhas durante a espera. Se faltarem colunas ou um filtro esconder as linhas necessárias, a tela avisa antes de gravar. Cada lote confirmado permanece no banco. Se a expansão falhar, confira se ficaram linhas vazias antes de repetir.
