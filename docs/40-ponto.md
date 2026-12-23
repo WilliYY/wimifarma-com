@@ -4,11 +4,11 @@ O atalho Ponto aparece ao lado do cartão do perfil na Home. O botão alterna en
 
 ## Calendário
 
-Em **Ver meu ponto**, use as setas para mudar de mês, clique no nome do mês para escolher outro do mesmo ano ou use **Hoje** para voltar ao mês atual. A seleção preserva a pessoa consultada. A página `/?ponto=1` aceita `mes=AAAA-MM` e reserva `usuario` ao login mestre.
+Em **Ver meu ponto**, use as setas para mudar de mês, clique no nome do mês para escolher outro do mesmo ano ou use **Hoje** para voltar ao mês atual. A seleção preserva a pessoa consultada. Bater entrada ou saída registra a data e a hora atuais do servidor, mostra o horário registrado e mantém o mês em consulta. A página `/?ponto=1` aceita `mes=AAAA-MM` e reserva `usuario` ao login mestre.
 
 No computador, cada dia mostra o total e até quatro horários. A marca verde indica entrada e a laranja indica saída. Um asterisco identifica correções. Em telas pequenas, a grade prioriza os totais. Clique no dia para ver a quantidade e todas as batidas com segundos. Cada correção traz a indicação **Corrigido pelo administrador**.
 
-O total semanal soma de segunda a domingo, inclusive nas viradas de mês. A barra representa o progresso até as 42 horas da escala 5×2. O total do mês soma apenas suas datas. O cálculo usa segundos, inclui os períodos depois da saída e divide jornadas à meia-noite. A grade resume horas e minutos. O detalhe de cada dia mostra também os segundos.
+O total semanal soma de segunda a domingo, inclusive nas viradas de mês. A barra representa o progresso até as 42 horas da escala 5×2. Ao atingir essa meta, o total fica verde com um sinal de conclusão. O total do mês soma apenas suas datas. O cálculo usa segundos, inclui os períodos depois da saída e divide jornadas à meia-noite. A grade resume horas e minutos. O detalhe de cada dia mostra também os segundos.
 
 ## Correções
 
@@ -18,7 +18,7 @@ Cada pessoa consulta e bate o próprio ponto. Apenas o login mestre exato `adm` 
 - **Incluir batida** aceita a entrada, a saída ou um período completo. Para preencher uma jornada inteira esquecida, informe os dois horários juntos. Se uma batida avulsa inverter entradas e saídas posteriores, confira a lista de mudanças e confirme ou cancele. A confirmação perde validade se o histórico mudar.
 - **Marcar folga** fica disponível em dias sem batidas nem horas trabalhadas, inclusive datas futuras. **Remover folga** libera a data para correções manuais. Uma batida real continua permitida em dia de folga e o histórico conserva ambos os registros.
 
-As correções manuais rejeitam horários futuros, sobreposições e períodos que atravessam folgas. As batidas originais permanecem gravadas.
+As correções manuais rejeitam horários futuros, sobreposições e períodos que atravessam folgas. Quando a sequência ou o horário é recusado, o formulário reabre no mesmo dia para revisão se a pessoa e a batida ainda corresponderem à tentativa. **Cancelar** descarta a edição. A tentativa nunca é salva automaticamente. As batidas originais permanecem gravadas.
 
 ## Operação
 

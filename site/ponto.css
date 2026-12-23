@@ -72,20 +72,44 @@
 .wf-ponto-shortcut .wf-ponto-state { grid-row: 2; }
 .wf-ponto-page {
     margin: 0;
-    background: #f1f5fa;
+    --accent: #1673dc;
+    --line: #dbe5ef;
+    --muted: #4c627e;
+    --deep: #103969;
+    --pale: #edf5ff;
+    --weekend: #f7fafd;
+    --soft-green: #eaf8f3;
+    --entry: #008561;
+    --exit: #ce7413;
+    --on-blue: #daecff;
+    --divider: #ffffff40;
+    background: #f3f7fc;
     font-size: clamp(15px, .93vw, 19px);
+    font-family: "Aptos", "Segoe UI", sans-serif;
 }
 .ponto-wrap { width: min(96%, 2000px); margin-inline: auto; }
-.ponto-top { background: var(--paper); border-bottom: 1px solid var(--line); }
+.ponto-glyph { flex: none; width: 1.18em; height: 1.18em; vertical-align: middle; }
+.ponto-top {
+    color: var(--paper);
+    background: linear-gradient(110deg, #092f62, #0b519e 72%, #0864b4);
+    box-shadow: 0 2px 8px #123e771a;
+}
 .ponto-top .ponto-wrap, .ponto-toolbar, .ponto-clock, .ponto-nav, .ponto-month-total, .ponto-back {
     display: flex;
     align-items: center;
 }
 .ponto-top .ponto-wrap { min-height: 68px; gap: 20px; }
-.ponto-top h1 { font-size: 1.42em; letter-spacing: -.04em; }
-.wf-ponto-page .ponto-back { color: var(--muted); gap: 6px; padding-right: 20px; border-right: 1px solid var(--line); font-weight: 600; }
-.ponto-back span { font-size: 1.35em; }
-.wf-ponto-page .ponto-back:hover { color: var(--blue); }
+.ponto-top h1 { display: flex; align-items: center; gap: 8px; font-size: 1.45em; letter-spacing: -.03em; }
+.ponto-top h1 .ponto-glyph { color: #87deff; }
+.wf-ponto-page .ponto-back {
+    color: var(--on-blue);
+    min-height: 34px;
+    gap: 7px;
+    padding-right: 18px;
+    border-right: 1px solid var(--divider);
+    font-weight: 600;
+}
+.wf-ponto-page .ponto-back:hover { color: var(--paper); }
 .ponto-person { min-width: 0; font-weight: 600; }
 .ponto-person select, .ponto-dialog input {
     padding: 8px 11px;
@@ -95,16 +119,30 @@
     border: 1px solid #b9cadf;
     max-width: 100%;
 }
-.ponto-person select { width: min(260px, 23vw); font-weight: 600; }
+.ponto-person select {
+    width: min(260px, 23vw);
+    font-weight: 600;
+    background: #ffffff15;
+    border-color: var(--divider);
+    text-overflow: ellipsis;
+}
+.ponto-person select:hover { border-color: var(--on-blue); }
+.ponto-person option { color: var(--ink); background: var(--paper); }
 .ponto-clock { margin-left: auto; gap: 22px; }
 .ponto-clock .wf-ponto-state { display: grid; grid-template-columns: auto auto; }
-.ponto-clock .wf-ponto-state > span:last-child { grid-column: 2; font-size: .88em; }
+.ponto-clock .wf-ponto-state > span:last-child { grid-column: 2; font-size: .9em; color: var(--on-blue); }
+.ponto-clock .wf-ponto-dot { background: #b4d2f4; }
+.ponto-clock .is-open .wf-ponto-dot { background: #6affc5; box-shadow: 0 0 0 3px #6affc52e; }
+.ponto-clock .wf-ponto-button { background: var(--paper); color: var(--deep); gap: 8px; box-shadow: 0 3px 8px #001d4429; }
+.ponto-clock .wf-ponto-button:hover { background: var(--pale); }
+.ponto-clock .wf-ponto-button:active { transform: translateY(1px); }
 .ponto-wrap > .wf-ponto-feedback { margin-top: 8px; }
 .ponto-toolbar { justify-content: space-between; gap: 10px; min-height: 78px; }
 .ponto-nav { gap: 10px; }
-.ponto-nav h2 { text-align: center; width: 8.6em; font-size: clamp(22px, 1.75vw, 34px); letter-spacing: -.04em; }
+.ponto-nav h2 { text-align: center; width: 8.6em; font-size: clamp(23px, 1.8vw, 34px); letter-spacing: -.035em; }
 .ponto-nav h2 span { font-weight: 450; color: var(--muted); }
-.ponto-month-picker { background: none; border: 0; padding: 0; letter-spacing: inherit; white-space: nowrap; }
+.ponto-month-picker { background: none; border: 0; padding: 0; min-height: 40px; letter-spacing: inherit; white-space: nowrap; }
+.ponto-nav .ponto-month-picker:hover { color: var(--blue); }
 .ponto-month-picker::after {
     content: '';
     display: inline-block;
@@ -117,7 +155,7 @@
 }
 #ponto-months {
     margin: 0;
-    inset: 134px auto auto 2%;
+    inset: 134px auto auto max(2%, calc(50% - 1000px));
     width: min(365px, 96%);
     padding: 14px;
     border: 1px solid var(--line);
@@ -129,7 +167,7 @@
 }
 #ponto-months div { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 8px; gap: 6px; }
 #ponto-months a { border-radius: 7px; padding: 10px 2px; font-size: .9em; }
-#ponto-months a:hover { background: var(--pale); }
+#ponto-months a:not([aria-current]):hover { background: var(--pale); }
 #ponto-months [aria-current] { color: var(--paper); background: var(--blue); }
 .ponto-icon, .ponto-today-link {
     display: inline-grid;
@@ -140,17 +178,19 @@
     border: 1px solid #ccd9e9;
     border-radius: 10px;
 }
-.wf-ponto-page .ponto-icon { font: 26px/1 "Segoe UI", sans-serif; padding-bottom: 3px; }
-.ponto-today-link { width: auto; padding: 0 16px; font-size: .95em; font-weight: 650; }
+.ponto-dialog .ponto-icon { font: 26px/1 "Segoe UI", sans-serif; padding-bottom: 3px; }
+.ponto-icon .ponto-glyph { width: 20px; height: 20px; }
+.ponto-today-link { display: inline-flex; align-items: center; width: auto; gap: 7px; padding: 0 14px; font-size: .95em; font-weight: 650; }
+.ponto-today-link .ponto-glyph { color: var(--blue); }
 .ponto-nav a:hover, .ponto-dialog .ponto-icon:hover { border-color: var(--blue); color: var(--blue); }
-.ponto-month-total { gap: 16px; color: var(--muted); font-weight: 600; }
+.ponto-month-total { gap: 12px; color: var(--muted); font-weight: 600; }
 .ponto-month-total strong { font-size: clamp(22px, 1.7vw, 34px); color: var(--deep); letter-spacing: -.035em; }
 .ponto-calendar {
     background: var(--paper);
     border: 1px solid #cfdaea;
     border-radius: 16px;
     overflow: hidden;
-    box-shadow: 0 6px 22px #14335808;
+    box-shadow: 0 7px 22px #1433580c, 0 1px 2px #14335809;
     margin-bottom: 12px;
     display: grid;
     grid-template-rows: 40px repeat(var(--weeks), minmax(0, 1fr));
@@ -161,7 +201,7 @@
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(104px, .83fr);
 }
-.ponto-head { font-size: .95em; color: var(--muted); font-weight: 700; }
+.ponto-head { font-size: .94em; color: var(--muted); font-weight: 700; background: var(--weekend); }
 .ponto-head > span { display: flex; align-items: center; justify-content: center; }
 .ponto-head > span:last-child { background: var(--deep); color: var(--paper); font-size: .92em; }
 .ponto-week { border-top: 1px solid var(--line); }
@@ -179,11 +219,11 @@
     text-align: left;
     font-variant-numeric: tabular-nums;
 }
-.ponto-day:nth-child(6), .ponto-day:nth-child(7) { background: #f8fafd; }
+.ponto-day:nth-child(6), .ponto-day:nth-child(7) { background: var(--weekend); }
 .ponto-day.is-adjacent { background: #f3f6fa; color: #70839b; }
-.ponto-day.is-off { background: #edfaf4; }
-.ponto-day.is-today { box-shadow: inset 0 0 0 2px var(--blue); background: #f3f8ff; }
-.ponto-day:hover { background: #eaf3ff; }
+.ponto-day.is-off { background: var(--soft-green); }
+.ponto-day.is-today { box-shadow: inset 0 0 0 2px var(--accent); background: var(--pale); }
+.ponto-day:hover { background: #e5f1ff; }
 .ponto-day:focus-visible { outline-offset: -3px; }
 .ponto-date-line { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 2px; }
 .ponto-date-line time {
@@ -196,25 +236,44 @@
     border-radius: 50%;
 }
 .is-today time { background: var(--blue); color: var(--paper); }
-.ponto-day-total { font-size: 1.1em; color: var(--deep); letter-spacing: -.03em; }
+.ponto-day-total { font-size: 1.12em; color: var(--deep); letter-spacing: -.025em; }
 .ponto-times {
     display: grid;
     grid-template-columns: repeat(2, max-content);
-    column-gap: clamp(8px, 1vw, 18px);
+    column-gap: clamp(8px, 1.3vw, 25px);
     row-gap: 2px;
-    color: #3c516a;
+    color: #344d69;
     font-size: clamp(14px, 1.2vw, 21px);
     line-height: 1.28;
-    font-weight: 550;
+    font-weight: 500;
     margin: clamp(1px, .65vh, 10px) 0 0 3px;
 }
 .ponto-times > span { white-space: nowrap; position: relative; }
-.ponto-times > span::before { content: ''; display: inline-block; width: 3px; height: .75em; border-radius: 2px; margin-right: 5px; }
-.ponto-times .clock-in::before { background: #119868; }
-.ponto-times .clock-out::before { background: #e39538; }
+.clock-in { --direction: var(--entry); }
+.clock-out { --direction: var(--exit); }
+.ponto-times > span::before, .ponto-record [data-type]::before {
+    content: '';
+    display: inline-block;
+    width: 4px;
+    height: .78em;
+    border-radius: 2px;
+    margin-right: 6px;
+    background: var(--direction);
+}
 .ponto-times sup { position: absolute; top: -.1em; color: #9b5400; }
-.ponto-count { position: absolute; top: 8px; left: 37%; font-size: .8em; color: var(--muted); font-weight: 600; }
-.ponto-off-label { align-self: flex-start; padding: 3px 10px; border-radius: 6px; background: #d4f3e4; color: var(--green); font-weight: 700; font-size: .96em; }
+.ponto-count { font-size: .8em; color: var(--muted); font-weight: 600; }
+.ponto-off-label {
+    display: inline-flex;
+    align-self: flex-start;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 7px;
+    color: var(--green);
+    background: #d4f3e4;
+    font-weight: 700;
+    font-size: .94em;
+}
 .ponto-week-total {
     display: flex;
     flex-direction: column;
@@ -224,9 +283,12 @@
     color: var(--deep);
     gap: 9px;
 }
-.ponto-week-total strong { font-size: clamp(18px, 1.33vw, 28px); letter-spacing: -.04em; }
+.ponto-week-total strong { display: flex; align-items: center; gap: 5px; font-size: clamp(19px, 1.4vw, 28px); letter-spacing: -.035em; }
+.ponto-week-total.is-complete { color: var(--green); }
+.ponto-week-total .ponto-glyph { width: .88em; height: .88em; background: var(--entry); color: var(--paper); border-radius: 50%; stroke-width: 3; }
 .ponto-week-bar { width: 68%; height: 5px; border-radius: 4px; overflow: hidden; background: #d4e3f7; }
-.ponto-week-bar span { display: block; height: 100%; border-radius: 4px; background: #3478d5; }
+.ponto-week-bar span { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+.is-complete .ponto-week-bar span { background: var(--entry); }
 .ponto-week-caption { display: none; }
 .ponto-dialog {
     width: min(94%, 480px);
@@ -247,11 +309,13 @@
 .ponto-dialog header span { font-size: .9em; color: var(--muted); }
 .ponto-dialog h2 { font-size: 1.36em; margin-top: 3px; }
 .ponto-dialog-total { margin-top: 16px; padding: 12px; background: var(--pale); color: var(--deep); border-radius: 9px; }
+.ponto-dialog-total strong { font-size: 1.12em; }
+.ponto-dialog .wf-ponto-feedback { margin: 10px 0; }
 .ponto-record { padding: 12px 0; border-bottom: 1px solid var(--line); }
-.ponto-record-line strong { margin-left: auto; }
-.ponto-record small { color: var(--green); font-weight: 600; }
-.wf-ponto-page .ponto-text-button { background: transparent; padding: 4px 6px; font-weight: 650; border: 0; color: var(--blue); }
-.ponto-text-button:hover { text-decoration: underline; }
+.ponto-record-line strong { margin-left: auto; font-size: 1.06em; }
+.ponto-record small { display: block; padding: 2px 0 0 10px; color: var(--green); font-weight: 600; }
+.wf-ponto-page .ponto-text-button { background: transparent; padding: 6px 9px; font-weight: 650; border: 0; border-radius: 7px; color: var(--blue); }
+.wf-ponto-page .ponto-text-button:hover { background: var(--pale); }
 .ponto-dialog .ponto-edit { margin-top: 8px; flex-wrap: wrap; }
 .ponto-add h3 { font-size: 1.08em; margin-top: 19px; }
 .ponto-add-times { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 12px 0; }
@@ -259,20 +323,25 @@
 .ponto-add-times input { display: block; width: 100%; margin-top: 4px; }
 .ponto-add .wf-ponto-button, .ponto-off-form .ponto-text-button { width: 100%; }
 .ponto-dialog .ponto-off-form { margin-top: 14px; }
+.ponto-off-form .ponto-text-button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; color: var(--green); background: var(--soft-green); }
+.ponto-off-form .ponto-text-button:hover { background: #d4f3e4; }
 #ponto-review p { margin: 14px 0; color: var(--muted); }
 #ponto-review ul { margin: 0 0 16px; padding: 0; max-height: 36dvh; overflow: auto; }
 #ponto-review li, #ponto-review form { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; }
 #ponto-review li { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: .93em; }
 #ponto-review li strong { color: var(--deep); }
-@media (min-width: 901px) {
-    .ponto-day.is-off:has(.ponto-times) .ponto-off-label {
-        position: absolute;
-        left: 31%;
-        top: 7px;
-        padding: 1px 3px;
-        font-size: 12px;
-    }
-    .ponto-day.is-off .ponto-count { display: none; }
+.ponto-date-line .ponto-off-label { align-self: center; padding: 2px 5px; font-size: .82em; }
+@media (min-width: 901px) and (max-width: 1340px) {
+    .ponto-date-line .ponto-off-label span { display: none; }
+    .ponto-date-line .ponto-off-label { padding: 2px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .ponto-day, .ponto-icon, .wf-ponto-button, .ponto-text-button { transition: background-color .15s, border-color .15s; }
+    .ponto-dialog[open] { animation: ponto-appear .15s ease-out; }
+}
+@keyframes ponto-appear {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 @media (min-width: 901px) and (max-height: 850px) {
     .ponto-top .ponto-wrap { min-height: 56px; }
@@ -287,10 +356,14 @@
     .wf-ponto-shortcut { grid-template-columns: 1fr; }
     .wf-ponto-shortcut .wf-ponto-form, .wf-ponto-shortcut .wf-ponto-feedback, .wf-ponto-shortcut .wf-ponto-state { grid-area: auto; }
     .wf-ponto-shortcut .wf-ponto-button { width: 100%; }
-    .ponto-times { margin: 0; column-gap: 6px; font-size: 13px; }
+    .ponto-times { margin: 0; column-gap: 7px; font-size: 13px; }
     .ponto-times > span::before { margin-right: 3px; }
     .ponto-top .ponto-wrap { gap: 12px; }
     .ponto-back { padding-right: 12px; }
+}
+@media (min-width: 1021px) and (max-width: 1150px) {
+    .ponto-times { margin-left: 0; column-gap: 9px; }
+    .ponto-times > span::before { margin-right: 4px; }
 }
 @media (max-width: 900px) {
     .ponto-top .ponto-wrap { flex-wrap: wrap; gap: 8px 14px; padding-block: 10px; }
@@ -300,7 +373,7 @@
     .ponto-person select { width: auto; max-width: 42vw; }
     .ponto-toolbar { flex-wrap: wrap; padding-block: 12px; }
     .ponto-head, .ponto-week { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-    .ponto-head > span:last-child, .ponto-long, .ponto-week-bar, .ponto-times { display: none; }
+    .ponto-head > span:last-child, .ponto-long, .ponto-week-bar, .ponto-times, .ponto-count { display: none; }
     .ponto-week-total { grid-column: 1 / -1; flex-direction: row; gap: 8px; justify-content: flex-end; padding: 4px 12px; font-size: 13px; }
     .ponto-week-total strong { font-size: 15px; }
     .ponto-week-caption { display: inline; }
@@ -309,8 +382,8 @@
     .wf-ponto-page .ponto-day { min-height: 68px; padding-inline: 2px; gap: 2px; align-items: center; }
     .ponto-date-line time { font-size: 15px; }
     .ponto-day-total { font-size: 13px; }
-    .ponto-off-label { align-self: center; font-size: 12px; padding: 2px 4px; }
-    .ponto-count { position: static; }
+    .ponto-day .ponto-off-label { align-self: center; font-size: 12px; padding: 2px 4px; }
+    .ponto-off-label .ponto-glyph { display: none; }
     #ponto-months { top: 154px; }
     .ponto-month-total { font-size: 14px; gap: 8px; }
     .ponto-month-total strong { font-size: 18px; }
@@ -326,6 +399,11 @@
     .ponto-dialog { padding: 16px; }
     .ponto-clock .wf-ponto-state { font-size: 13px; }
     .ponto-top h1 { font-size: 19px; }
+    .ponto-top h1 .ponto-glyph, .ponto-today-link .ponto-glyph { display: none; }
+    .wf-ponto-page .ponto-back { padding-right: 10px; gap: 4px; }
+    .ponto-nav h2 { font-size: clamp(18px, 5.4vw, 22px); }
+    .ponto-clock .wf-ponto-button { padding-inline: 10px; gap: 5px; }
+    .ponto-record .ponto-text-button { min-height: 40px; }
     .ponto-person { max-width: 46%; overflow-wrap: anywhere; }
 }
 @media (max-width: 900px) and (max-height: 820px) {

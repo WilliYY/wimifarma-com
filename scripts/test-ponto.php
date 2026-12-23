@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/../site/home-ponto-lib.php';
+require_once __DIR__ . '/../site/home-ponto-controller.php';
 
 // This suite creates and removes only its own randomly named PostgreSQL schema.
 $dsn = getenv('PONTO_TEST_DSN');
@@ -105,6 +105,17 @@ try {
     $assert(!wf_ponto_add_missing($pdo, 1, 8, $at('2020-07-10 08:00'), $at('2020-07-10 08:00')), 'Par sem duracao rejeitado');
     $assert(wf_ponto_add_missing($pdo, 1, 8, $at('2020-07-10 08:00'), $at('2020-07-10 12:00')), 'Mestre inclui par esquecido');
     $latest = wf_ponto_status($pdo, 8);
+    $_POST = ['ponto_dia' => '2020-07-10', 'ponto_entrada' => '09:00', 'ponto_saida' => '10:15'];
+    $rejected = wf_home_ponto_admin_write($pdo, 1, 8, 'ponto_incluir');
+    $assert(!$rejected['ok'] && $rejected['retry'] === ['target' => 8, 'day' => '2020-07-10', 'entry' => '09:00', 'exit' => '10:15'], 'Sobreposicao devolve horarios para corrigir no mesmo dia e usuario');
+    $_POST = ['ponto_batida' => $latest['id'], 'ponto_expected_at' => $latest['at']->format('Y-m-d\TH:i:s.uP'), 'ponto_novo_horario' => '2020-07-10T07:00'];
+    $rejected = wf_home_ponto_admin_write($pdo, 1, 8, 'ponto_ajustar');
+    $assert(!$rejected['ok'] && $rejected['retry']['id'] === $latest['id'] && $rejected['retry']['value'] === '2020-07-10T07:00:00', 'Ajuste rejeitado preserva a tentativa para revisao');
+    $_POST['ponto_expected_at'] = 'invalido';
+    $rejected = wf_home_ponto_admin_write($pdo, 1, 8, 'ponto_ajustar');
+    $assert(!$rejected['ok'] && !isset($rejected['retry']), 'Dados invalidos nao retornam ao formulario');
+    $assert(wf_ponto_status($pdo, 8) == $latest, 'Tentativas recusadas preservam horario e estado da jornada');
+    $_POST = [];
     $assert(wf_ponto_add_missing($pdo, 1, 8, $at('2020-07-10 08:00'), $at('2020-07-10 12:00')), 'Retry do par confirma');
     $assert((int) $pdo->query('SELECT count(*) FROM core_ponto_punches WHERE user_id = 8')->fetchColumn() === 2, 'Retry nao duplica par');
     $assert((int) $pdo->query('SELECT count(*) FROM core_ponto_punches WHERE user_id = 8 AND actor_user_id = 1 AND recorded_at > punched_at')->fetchColumn() === 2, 'Inclusao distingue autor, momento de correcao e hora trabalhada');

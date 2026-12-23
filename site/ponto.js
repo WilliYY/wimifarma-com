@@ -15,7 +15,9 @@ if (review) {
 
 function renderMark(mark) {
     const row = dialog.querySelector('#ponto-mark').content.cloneNode(true);
-    row.querySelector('[data-type]').textContent = mark.type;
+    const type = row.querySelector('[data-type]');
+    type.textContent = mark.type;
+    type.className = mark.type === 'Entrada' ? 'clock-in' : 'clock-out';
     row.querySelector('[data-time]').textContent = mark.at.slice(11, 19);
     row.querySelector('[data-adjusted]').hidden = !mark.adjusted;
     const edit = row.querySelector('[data-edit]');
@@ -27,13 +29,19 @@ function renderMark(mark) {
         edit.addEventListener('click', () => {
             form.hidden = !form.hidden;
             edit.setAttribute('aria-expanded', String(!form.hidden));
+            edit.textContent = form.hidden ? 'Ajustar' : 'Cancelar';
             if (!form.hidden) form.elements.ponto_novo_horario.focus();
+            else {
+                form.elements.ponto_novo_horario.value = mark.at.slice(0, 19);
+                form.closest('.ponto-record').querySelector('.wf-ponto-feedback')?.remove();
+            }
         });
     }
     return row;
 }
 
 function openDay(day) {
+    dialog.querySelector('.wf-ponto-feedback')?.remove();
     dialog.querySelector('#ponto-day-label').textContent = day.label;
     dialog.querySelector('[data-total]').textContent = day.total;
     const count = day.marks.length;
@@ -50,9 +58,37 @@ function openDay(day) {
         off.hidden = !day.off && (count > 0 || day.worked);
         off.elements.ponto_dia.value = day.date;
         off.elements.ponto_folga.value = day.off ? '0' : '1';
-        off.elements.ponto_folga.textContent = day.off ? 'Remover folga' : 'Marcar folga';
+        off.elements.ponto_folga.querySelector('span').textContent = day.off ? 'Remover folga' : 'Marcar folga';
     }
     dialog.showModal();
+    dialog.scrollTop = 0;
+}
+
+function restoreRejectedChange(add, retry) {
+    const data = JSON.parse(retry.dataset.retry);
+    const date = data.day || data.at.slice(0, 10);
+    const cell = Array.from(document.querySelectorAll('[data-day]'))
+        .find(button => button.querySelector('time').dateTime === date);
+    if (!cell) return;
+    const day = JSON.parse(cell.dataset.day);
+    const index = day.marks.findIndex(mark => mark.id === data.id && mark.at === data.at);
+    // Never reuse an old edit if the team member's record has changed.
+    if (data.id ? index < 0 : day.off || date > document.body.dataset.today) return;
+    cell.focus({preventScroll: true});
+    openDay(day);
+    const error = retry.querySelector('.wf-ponto-feedback');
+    if (data.id) {
+        const row = dialog.querySelectorAll('.ponto-record')[index];
+        const field = row.querySelector('[name=ponto_novo_horario]');
+        row.querySelector('[data-edit]').click();
+        field.value = data.value;
+        row.querySelector('form').before(error);
+    } else {
+        add.elements.ponto_entrada.value = data.entry;
+        add.elements.ponto_saida.value = data.exit;
+        add.before(error);
+    }
+    error.scrollIntoView({block: 'nearest'});
 }
 
 if (dialog) {
@@ -71,6 +107,8 @@ if (dialog) {
 
     const add = dialog.querySelector('.ponto-add');
     if (add) {
+        const retry = document.querySelector('[data-retry]');
+        if (retry) restoreRejectedChange(add, retry);
         const start = add.elements.ponto_entrada;
         const end = add.elements.ponto_saida;
         add.addEventListener('input', () => start.setCustomValidity(''));

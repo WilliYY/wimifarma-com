@@ -19,7 +19,23 @@ function wf_ponto_view_feedback(?array $feedback): void
     <?php
 }
 
-function wf_ponto_view_clock(?array $status, string $csrf, string $return): void
+function wf_ponto_icon(string $icon): void
+{
+    static $paths = [
+        'clock' => 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6l4 2',
+        'home' => 'M20 12H4m7-7-7 7 7 7',
+        'calendar' => 'M6 5h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V8q0-3 3-3ZM8 3v4m8-4v4M3 10h18M8 15h3v2H8z',
+        'left' => 'm15 6-6 6 6 6',
+        'right' => 'm9 6 6 6-6 6',
+        'in' => 'M13 4h5q2 0 2 2v12q0 2-2 2h-5M3 12h12m-5-5 5 5-5 5',
+        'out' => 'M11 4H6Q4 4 4 6v12q0 2 2 2h5m-2-8h12m-5-5 5 5-5 5',
+        'off' => 'M3 9h14v5q0 5-5 5H8q-5 0-5-5zM17 10h2a3 3 0 0 1 0 6h-2M7 3v2m5-2v2',
+        'check' => 'm5 12 4 4L19 6',
+    ];
+    ?><svg class="ponto-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="<?php echo $paths[$icon]; ?>"/></svg><?php
+}
+
+function wf_ponto_view_clock(?array $status, string $csrf, string $return, ?string $month = null): void
 {
     if ($status === null) {
         ?><p class="wf-ponto-note">Ponto indisponível no momento. Tente novamente em instantes.</p><?php
@@ -42,7 +58,8 @@ function wf_ponto_view_clock(?array $status, string $csrf, string $return): void
         <input type="hidden" name="wf_home_csrf" value="<?php echo wf_home_e($csrf); ?>">
         <input type="hidden" name="ponto_expected_id" value="<?php echo wf_home_e((string) $status['id']); ?>">
         <input type="hidden" name="ponto_return" value="<?php echo wf_home_e($return); ?>">
-        <button class="wf-ponto-button" type="submit"><?php echo $open ? 'Bater saída' : 'Bater entrada'; ?></button>
+        <?php if ($month !== null): ?><input type="hidden" name="mes" value="<?php echo wf_home_e($month); ?>"><?php endif; ?>
+        <button class="wf-ponto-button" type="submit"><?php if ($month !== null) wf_ponto_icon($open ? 'out' : 'in'); ?><?php echo $open ? 'Bater saída' : 'Bater entrada'; ?></button>
     </form>
     <?php
 }
@@ -113,11 +130,16 @@ function wf_ponto_calendar_day(array $day, string $today, string $weekday): void
         data-day="<?php echo wf_home_e(json_encode($details, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)); ?>">
         <span class="ponto-date-line">
             <time datetime="<?php echo $iso; ?>"><?php echo $date->format('j'); ?></time>
+            <?php if ($off && $count > 0): ?>
+                <span class="ponto-off-label" title="Folga"><?php wf_ponto_icon('off'); ?><span>Folga</span></span>
+            <?php elseif ($count > 4): ?>
+                <span class="ponto-count">+<?php echo $count - 4; ?></span>
+            <?php endif; ?>
             <?php if ($seconds > 0 || $count > 0): ?>
                 <strong class="ponto-day-total" title="<?php echo $duration; ?>"><?php echo wf_ponto_short_duration($seconds); ?></strong>
             <?php endif; ?>
         </span>
-        <?php if ($off): ?><span class="ponto-off-label">Folga</span><?php endif; ?>
+        <?php if ($off && $count === 0): ?><span class="ponto-off-label"><?php wf_ponto_icon('off'); ?>Folga</span><?php endif; ?>
         <?php if ($count > 0): ?>
             <span class="ponto-times">
                 <?php foreach (array_slice($marks, 0, 4) as $mark): ?>
@@ -126,7 +148,6 @@ function wf_ponto_calendar_day(array $day, string $today, string $weekday): void
                     </span>
                 <?php endforeach; ?>
             </span>
-            <?php if ($count > 4): ?><span class="ponto-count">+<?php echo $count - 4; ?></span><?php endif; ?>
         <?php endif; ?>
     </button>
     <?php
@@ -186,7 +207,7 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
             <form method="post" action="/" class="ponto-off-form">
                 <?php wf_ponto_admin_fields('ponto_folga', $targetId, $csrf, $month); ?>
                 <input type="hidden" name="ponto_dia">
-                <button class="ponto-text-button" name="ponto_folga"></button>
+                <button class="ponto-text-button" name="ponto_folga"><?php wf_ponto_icon('off'); ?><span></span></button>
             </form>
         <?php endif; ?>
     </dialog>
@@ -248,14 +269,14 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Ponto · Wimifarma</title>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
-    <link rel="stylesheet" href="/ponto.css?v=2">
-    <script src="/ponto.js?v=2" defer></script>
+    <link rel="stylesheet" href="/ponto.css?v=3">
+    <script src="/ponto.js?v=3" defer></script>
 </head>
 <body class="wf-ponto-page" data-today="<?php echo $today->format('Y-m-d'); ?>">
     <header class="ponto-top">
         <div class="ponto-wrap">
-            <a href="/" class="ponto-back" aria-label="Voltar para a Home" title="Voltar para a Home"><span aria-hidden="true">←</span> Início</a>
-            <h1>Ponto</h1>
+            <a href="/" class="ponto-back" aria-label="Voltar para a Home" title="Voltar para a Home"><?php wf_ponto_icon('home'); ?> Início</a>
+            <h1><?php wf_ponto_icon('clock'); ?>Ponto</h1>
             <?php if ($admin === null): ?>
                 <span class="ponto-person"><?php echo wf_home_e($userLabel); ?></span>
             <?php else: ?>
@@ -270,15 +291,21 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
                 </form>
             <?php endif; ?>
             <?php if ($viewingOwn): ?>
-                <div class="ponto-clock"><?php wf_ponto_view_clock($status, $csrf, 'ponto'); ?></div>
+                <div class="ponto-clock"><?php wf_ponto_view_clock($status, $csrf, 'ponto', $yearMonth); ?></div>
             <?php endif; ?>
         </div>
     </header>
     <main class="ponto-wrap" id="ponto">
-        <?php wf_ponto_view_feedback($feedback); ?>
+        <?php if ($targetId !== null && ($feedback['retry']['target'] ?? null) === $targetId): ?>
+            <div data-retry="<?php echo wf_home_e(json_encode($feedback['retry'], JSON_THROW_ON_ERROR)); ?>">
+                <?php wf_ponto_view_feedback($feedback); ?>
+            </div>
+        <?php else: ?>
+            <?php wf_ponto_view_feedback($feedback); ?>
+        <?php endif; ?>
         <div class="ponto-toolbar">
             <nav class="ponto-nav" aria-label="Mês do ponto">
-                <a class="ponto-icon" aria-label="Mês anterior" href="<?php echo wf_home_e(wf_ponto_url($reference->modify('-1 month'), $targetId)); ?>">‹</a>
+                <a class="ponto-icon" aria-label="Mês anterior" href="<?php echo wf_home_e(wf_ponto_url($reference->modify('-1 month'), $targetId)); ?>"><?php wf_ponto_icon('left'); ?></a>
                 <h2><button type="button" class="ponto-month-picker" popovertarget="ponto-months" aria-label="Selecionar mês"><?php echo $monthNames[(int) $reference->format('n')] . ' <span>' . $reference->format('Y') . '</span>'; ?></button></h2>
                 <div id="ponto-months" popover>
                     <strong><?php echo $reference->format('Y'); ?></strong>
@@ -289,8 +316,8 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
                         <?php endforeach; ?>
                     </div>
                 </div>
-                <a class="ponto-icon" aria-label="Próximo mês" href="<?php echo wf_home_e(wf_ponto_url($reference->modify('+1 month'), $targetId)); ?>">›</a>
-                <a class="ponto-today-link" href="<?php echo wf_home_e(wf_ponto_url(null, $targetId)); ?>">Hoje</a>
+                <a class="ponto-icon" aria-label="Próximo mês" href="<?php echo wf_home_e(wf_ponto_url($reference->modify('+1 month'), $targetId)); ?>"><?php wf_ponto_icon('right'); ?></a>
+                <a class="ponto-today-link" href="<?php echo wf_home_e(wf_ponto_url(null, $targetId)); ?>"><?php wf_ponto_icon('calendar'); ?>Hoje</a>
             </nav>
             <?php if ($month !== null): ?>
                 <div class="ponto-month-total"><span>Total do mês</span><strong><?php echo wf_ponto_view_duration($month['month_seconds']); ?></strong></div>
@@ -309,9 +336,10 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
                         <?php foreach ($week['days'] as $index => $day): ?>
                             <?php wf_ponto_calendar_day($day, $today->format('Y-m-d'), $weekdays[$index]); ?>
                         <?php endforeach; ?>
-                        <div class="ponto-week-total" title="<?php echo wf_ponto_view_duration($week['seconds']); ?>">
+                        <?php $complete = $week['seconds'] >= 42 * 3600; ?>
+                        <div class="ponto-week-total<?php echo $complete ? ' is-complete' : ''; ?>" title="<?php echo wf_ponto_view_duration($week['seconds']); ?>">
                             <span class="ponto-week-caption">Semana</span>
-                            <strong><?php echo wf_ponto_short_duration($week['seconds']); ?></strong>
+                            <strong><?php if ($complete) wf_ponto_icon('check'); ?><?php echo wf_ponto_short_duration($week['seconds']); ?></strong>
                             <span class="ponto-week-bar" aria-hidden="true"><span style="width: <?php echo min(100, round($week['seconds'] * 100 / (42 * 3600), 1)); ?>%"></span></span>
                         </div>
                     </div>
