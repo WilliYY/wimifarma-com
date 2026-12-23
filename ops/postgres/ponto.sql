@@ -14,6 +14,23 @@ CREATE INDEX IF NOT EXISTS core_ponto_punches_user_id_idx
 CREATE INDEX IF NOT EXISTS core_ponto_punches_user_time_idx
     ON core_ponto_punches (user_id, punched_at, id);
 
+ALTER TABLE core_ponto_punches ADD COLUMN IF NOT EXISTS actor_user_id BIGINT REFERENCES core_users(id) ON DELETE RESTRICT;
+-- Existing punches keep their original times. New ones also retain when they were entered.
+ALTER TABLE core_ponto_punches ADD COLUMN IF NOT EXISTS recorded_at TIMESTAMPTZ;
+ALTER TABLE core_ponto_punches ALTER COLUMN recorded_at SET DEFAULT clock_timestamp();
+
+CREATE TABLE IF NOT EXISTS core_ponto_days_off (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES core_users(id) ON DELETE RESTRICT,
+    day DATE NOT NULL,
+    day_off BOOLEAN NOT NULL,
+    actor_user_id BIGINT NOT NULL REFERENCES core_users(id) ON DELETE RESTRICT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE INDEX IF NOT EXISTS core_ponto_days_off_user_day_idx
+    ON core_ponto_days_off (user_id, day, id DESC);
+
 CREATE TABLE IF NOT EXISTS core_ponto_adjustments (
     id BIGSERIAL PRIMARY KEY,
     punch_id BIGINT NOT NULL REFERENCES core_ponto_punches(id) ON DELETE RESTRICT,
@@ -26,15 +43,33 @@ CREATE TABLE IF NOT EXISTS core_ponto_adjustments (
 CREATE INDEX IF NOT EXISTS core_ponto_adjustments_punch_idx
     ON core_ponto_adjustments (punch_id, id DESC);
 
+CREATE TABLE IF NOT EXISTS core_ponto_reclassifications (
+    id BIGSERIAL PRIMARY KEY,
+    punch_id BIGINT NOT NULL REFERENCES core_ponto_punches(id) ON DELETE RESTRICT,
+    actor_user_id BIGINT NOT NULL REFERENCES core_users(id) ON DELETE RESTRICT,
+    previous_open BOOLEAN NOT NULL,
+    adjusted_open BOOLEAN NOT NULL,
+    confirmation_token TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    CHECK (previous_open <> adjusted_open)
+);
+
+CREATE INDEX IF NOT EXISTS core_ponto_reclassifications_punch_idx
+    ON core_ponto_reclassifications (punch_id, id DESC);
+
 CREATE OR REPLACE VIEW core_ponto_effective_punches AS
-SELECT punch.id, punch.user_id, punch.is_open,
+SELECT punch.id, punch.user_id, COALESCE(reclassification.adjusted_open, punch.is_open) AS is_open,
        COALESCE(adjustment.adjusted_at, punch.punched_at) AS punched_at,
-       adjustment.id IS NOT NULL AS adjusted
+       adjustment.id IS NOT NULL OR reclassification.id IS NOT NULL OR punch.actor_user_id IS NOT NULL AS adjusted
 FROM core_ponto_punches punch
 LEFT JOIN LATERAL (
     SELECT id, adjusted_at FROM core_ponto_adjustments
     WHERE punch_id = punch.id ORDER BY id DESC LIMIT 1
-) adjustment ON true;
+) adjustment ON true
+LEFT JOIN LATERAL (
+    SELECT id, adjusted_open FROM core_ponto_reclassifications
+    WHERE punch_id = punch.id ORDER BY id DESC LIMIT 1
+) reclassification ON true;
 
 CREATE OR REPLACE FUNCTION core_ponto_prevent_mutation() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
@@ -51,6 +86,16 @@ CREATE TRIGGER core_ponto_append_only
 DROP TRIGGER IF EXISTS core_ponto_adjustments_append_only ON core_ponto_adjustments;
 CREATE TRIGGER core_ponto_adjustments_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON core_ponto_adjustments
+    FOR EACH STATEMENT EXECUTE FUNCTION core_ponto_prevent_mutation();
+
+DROP TRIGGER IF EXISTS core_ponto_days_off_append_only ON core_ponto_days_off;
+CREATE TRIGGER core_ponto_days_off_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON core_ponto_days_off
+    FOR EACH STATEMENT EXECUTE FUNCTION core_ponto_prevent_mutation();
+
+DROP TRIGGER IF EXISTS core_ponto_reclassifications_append_only ON core_ponto_reclassifications;
+CREATE TRIGGER core_ponto_reclassifications_append_only
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON core_ponto_reclassifications
     FOR EACH STATEMENT EXECUTE FUNCTION core_ponto_prevent_mutation();
 
 COMMIT;

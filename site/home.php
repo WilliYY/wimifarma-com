@@ -854,7 +854,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['wf_home_action'] 
 
 $homeAuthenticated = !empty($_SESSION['wf_home_authenticated']);
 $homeAction = $_POST['wf_home_action'] ?? null;
-$homePontoAction = $_SERVER['REQUEST_METHOD'] === 'POST' && in_array($homeAction, array('ponto_bater', 'ponto_ajustar'), true)
+$homePontoAction = $_SERVER['REQUEST_METHOD'] === 'POST' && in_array($homeAction, array('ponto_bater', 'ponto_ajustar', 'ponto_incluir', 'ponto_folga'), true)
     ? $homeAction : '';
 if ($homePontoAction !== '' && !$homeAuthenticated) {
     http_response_code(403);
@@ -2400,7 +2400,7 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Wimifarma</title>
     <?php if ($homePonto !== null): ?>
-        <link rel="stylesheet" href="/ponto.css">
+        <link rel="stylesheet" href="/ponto.css?v=2">
     <?php endif; ?>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
     <link rel="preload" as="image" type="image/svg+xml" fetchpriority="high" href="<?php echo wf_home_e($homeLogoUrl); ?>">

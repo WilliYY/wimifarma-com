@@ -23,6 +23,63 @@ function wf_home_ponto_adjustment_date(mixed $value): ?DateTimeImmutable
     return $date !== false && $date->format($format) === $value ? $date : null;
 }
 
+function wf_home_ponto_month(mixed $value): ?DateTimeImmutable
+{
+    if (!is_string($value) || preg_match('/\A[1-9]\d{3}-(0[1-9]|1[0-2])\z/', $value) !== 1) {
+        return null;
+    }
+    return wf_home_ponto_adjustment_date($value . '-01T00:00');
+}
+
+function wf_home_ponto_admin_write(PDO $db, int $userId, int $targetId, string $action): array
+{
+    if ($action === 'ponto_ajustar') {
+        $punchId = wf_home_ponto_id($_POST['ponto_batida'] ?? null);
+        $expectedAt = $_POST['ponto_expected_at'] ?? null;
+        $newAt = wf_home_ponto_adjustment_date($_POST['ponto_novo_horario'] ?? null);
+        if ($punchId !== null && is_string($expectedAt) && strlen($expectedAt) <= 40 && $newAt !== null
+            && wf_ponto_adjust($db, $userId, $targetId, (string) $punchId, $expectedAt, $newAt)) {
+            return ['ok' => true, 'message' => 'Horário atualizado.'];
+        }
+        return ['ok' => false, 'message' => 'Confira a data e a ordem das batidas.'];
+    }
+
+    $day = $_POST['ponto_dia'] ?? null;
+    if (!is_string($day) || wf_home_ponto_adjustment_date($day . 'T00:00') === null) {
+        return ['ok' => false, 'message' => 'Data inválida.'];
+    }
+    if ($action === 'ponto_folga') {
+        $value = $_POST['ponto_folga'] ?? null;
+        if (in_array($value, ['0', '1'], true) && wf_ponto_set_day_off($db, $userId, $targetId, $day, $value === '1')) {
+            return ['ok' => true, 'message' => $value === '1' ? 'Folga marcada.' : 'Folga removida.'];
+        }
+        return ['ok' => false, 'message' => 'Confira se já há horas ou batidas nesse dia.'];
+    }
+
+    $start = $_POST['ponto_entrada'] ?? '';
+    $end = $_POST['ponto_saida'] ?? '';
+    $entry = is_string($start) ? wf_home_ponto_adjustment_date($day . 'T' . $start) : null;
+    $exit = is_string($end) ? wf_home_ponto_adjustment_date($day . 'T' . $end) : null;
+    if (($entry === null && $exit === null) || ($start !== '' && !$entry) || ($end !== '' && !$exit)) {
+        return ['ok' => false, 'message' => 'Informe a entrada, a saída ou ambas.'];
+    }
+    $confirmation = $_POST['ponto_confirmacao'] ?? null;
+    if ($confirmation !== null && (!is_string($confirmation) || !preg_match('/^[a-f0-9]{64}$/D', $confirmation))) {
+        return ['ok' => false, 'message' => 'Confirmação inválida. Confira as batidas novamente.'];
+    }
+    $preview = null;
+    if (!wf_ponto_add_missing($db, $userId, $targetId, $entry, $exit, $confirmation, $preview)) {
+        if ($confirmation !== null) {
+            return ['ok' => false, 'message' => 'O ponto mudou. Confira as batidas antes de corrigir.'];
+        }
+        if ($preview !== null) {
+            return ['review' => $preview + ['target' => $targetId, 'day' => $day, 'entry' => $start, 'exit' => $end]];
+        }
+        return ['ok' => false, 'message' => 'Confira a ordem dos horários e as folgas. Para um período completo, preencha entrada e saída.'];
+    }
+    return ['ok' => true, 'message' => 'Ponto corrigido pelo administrador.'];
+}
+
 function wf_home_ponto_handle_post(?PDO $db, int $userId, bool $canAdjust, string $action, string $csrf): never
 {
     $postedCsrf = $_POST['wf_home_csrf'] ?? null;
@@ -31,7 +88,7 @@ function wf_home_ponto_handle_post(?PDO $db, int $userId, bool $canAdjust, strin
         exit('A página expirou. Abra o Ponto novamente.');
     }
 
-    $adjusting = $action === 'ponto_ajustar';
+    $adjusting = $action !== 'ponto_bater';
     if ($adjusting && !$canAdjust) {
         http_response_code(403);
         exit('Apenas a conta mestre pode ajustar horários.');
@@ -39,25 +96,19 @@ function wf_home_ponto_handle_post(?PDO $db, int $userId, bool $canAdjust, strin
 
     $feedback = array('ok' => false, 'message' => 'Não foi possível registrar. Confira o estado atual do ponto antes de tentar novamente.');
     $targetId = $adjusting ? wf_home_ponto_id($_POST['ponto_usuario'] ?? null) : null;
-    $returnPath = ($_POST['ponto_return'] ?? null) === 'ponto' ? '/?ponto=1#ponto' : '/#ponto';
-    if ($adjusting) {
-        $returnPath = $targetId !== null ? '/?ponto=1&usuario=' . $targetId . '#ponto' : '/?ponto=1#ponto';
-        $feedback['message'] = 'Confira o horário, a ordem das batidas e se essa marcação já foi ajustada em outra aba.';
-    }
+    $month = wf_home_ponto_month($_POST['mes'] ?? null);
+    $returnPath = $adjusting || ($_POST['ponto_return'] ?? null) === 'ponto'
+        ? wf_ponto_url($month, $targetId) : '/#ponto';
 
     if ($db !== null) {
         try {
             if ($adjusting) {
-                $punchId = wf_home_ponto_id($_POST['ponto_batida'] ?? null);
-                $expectedAt = $_POST['ponto_expected_at'] ?? null;
-                $newAt = wf_home_ponto_adjustment_date($_POST['ponto_novo_horario'] ?? null);
-                if ($targetId !== null && $punchId !== null && is_string($expectedAt) && strlen($expectedAt) <= 40 && $newAt !== null
-                    && wf_ponto_adjust($db, $userId, $targetId, (string) $punchId, $expectedAt, $newAt)) {
-                    $feedback = array('ok' => true, 'message' => 'Horário atualizado. A batida original foi preservada.');
+                if ($targetId !== null) {
+                    $feedback = wf_home_ponto_admin_write($db, $userId, $targetId, $action);
                 }
             } else {
                 $expectedId = $_POST['ponto_expected_id'] ?? null;
-                if (is_string($expectedId) && ($expectedId === '0' || wf_home_ponto_id($expectedId) !== null)) {
+                if (is_string($expectedId) && preg_match('/^(?:0|[1-9]\d{0,18}(?::[1-9]\d{0,18})?)$/D', $expectedId)) {
                     $recorded = wf_ponto_punch($db, $userId, $expectedId);
                     $feedback = $recorded === null
                         ? array('ok' => false, 'message' => 'O estado do ponto mudou. Confira a última batida abaixo.')
@@ -112,6 +163,11 @@ function wf_home_ponto_context(array $identity, string $userLabel, bool $showPag
         $admin = array('users' => $options, 'selected_user_id' => $selectedUserId, 'own_user_id' => $userId);
     }
 
+    $reference = $showPage ? wf_home_ponto_month($_GET['mes'] ?? null) : null;
+    if ($showPage && isset($_GET['mes']) && $reference === null) {
+        http_response_code(400);
+        exit('Mês inválido. <a href="/?ponto=1">Abrir mês atual</a>');
+    }
     $status = null;
     $month = null;
     if ($db !== null) {
@@ -120,7 +176,7 @@ function wf_home_ponto_context(array $identity, string $userLabel, bool $showPag
                 $status = wf_ponto_status($db, $userId);
             }
             if ($showPage) {
-                $month = wf_ponto_month($db, $selectedUserId);
+                $month = wf_ponto_month($db, $selectedUserId, $reference);
             }
         } catch (Throwable $error) {
             error_log('Wimifarma Ponto: falha ao consultar (' . $error->getCode() . ').');

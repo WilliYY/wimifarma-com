@@ -3,11 +3,11 @@ declare(strict_types=1);
 
 function wf_ponto_status(PDO $pdo, int $userId): array
 {
-    $statement = $pdo->prepare('SELECT id, is_open, punched_at FROM core_ponto_effective_punches WHERE user_id = :user_id ORDER BY id DESC LIMIT 1');
-    $statement->execute(['user_id' => $userId]);
+    $statement = $pdo->prepare('SELECT id, is_open, punched_at, (SELECT max(change.id) FROM core_ponto_reclassifications change JOIN core_ponto_punches original ON original.id = change.punch_id WHERE original.user_id = :revision_user) AS revision FROM core_ponto_effective_punches WHERE user_id = :user_id ORDER BY punched_at DESC, id DESC LIMIT 1');
+    $statement->execute(['user_id' => $userId, 'revision_user' => $userId]);
     $row = $statement->fetch(PDO::FETCH_ASSOC);
     return [
-        'id' => $row ? (string) $row['id'] : '0',
+        'id' => $row ? (string) $row['id'] . ($row['revision'] !== null ? ':' . $row['revision'] : '') : '0',
         'is_open' => $row && in_array($row['is_open'], [true, 1, '1', 't'], true),
         'at' => $row ? (new DateTimeImmutable($row['punched_at']))->setTimezone(new DateTimeZone('America/Sao_Paulo')) : null,
     ];
@@ -15,11 +15,12 @@ function wf_ponto_status(PDO $pdo, int $userId): array
 
 function wf_ponto_punch(PDO $pdo, int $userId, string $expectedId): ?array
 {
-    if (!preg_match('/^(0|[1-9][0-9]*)$/D', $expectedId)) {
+    if (!preg_match('/^(0|[1-9][0-9]*(?::[1-9][0-9]*)?)$/D', $expectedId)) {
         return null;
     }
     $pdo->beginTransaction();
     try {
+        $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
         // The core row serializes every punch and protects eligibility until COMMIT.
         $statement = $pdo->prepare("SELECT id FROM core_users WHERE id = :user_id AND active = true AND lower(trim(COALESCE(role, ''))) <> 'farmacia' FOR UPDATE");
         $statement->execute(['user_id' => $userId]);
@@ -53,19 +54,11 @@ function wf_ponto_adjust(PDO $pdo, int $actorId, int $userId, string $punchId, s
     }
     $pdo->beginTransaction();
     try {
-        $statement = $pdo->prepare("SELECT id FROM core_users WHERE id = :id AND active = true AND username_normalized = 'adm' FOR UPDATE");
-        $statement->execute(['id' => $actorId]);
-        if (!$statement->fetchColumn()) {
+        if (!wf_ponto_lock_admin($pdo, $actorId, $userId)) {
             $pdo->rollBack();
             return false;
         }
-        $statement = $pdo->prepare('SELECT id FROM core_users WHERE id = :id FOR UPDATE');
-        $statement->execute(['id' => $userId]);
-        if (!$statement->fetchColumn()) {
-            $pdo->rollBack();
-            return false;
-        }
-        $statement = $pdo->prepare('SELECT id, punched_at FROM core_ponto_effective_punches WHERE user_id = :user_id ORDER BY id');
+        $statement = $pdo->prepare('SELECT id, is_open, punched_at FROM core_ponto_effective_punches WHERE user_id = :user_id ORDER BY punched_at, id');
         $statement->execute(['user_id' => $userId]);
         $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
         $serverNow = new DateTimeImmutable((string) $pdo->query('SELECT clock_timestamp()')->fetchColumn());
@@ -75,14 +68,28 @@ function wf_ponto_adjust(PDO $pdo, int $actorId, int $userId, string $punchId, s
             }
             $previousAt = (new DateTimeImmutable($row['punched_at']))->setTimezone(new DateTimeZone('America/Sao_Paulo'));
             if ($previousAt->format('Y-m-d\TH:i:s.uP') !== $expectedAt || $newAt > $serverNow
-                || ($index > 0 && $newAt < new DateTimeImmutable($rows[$index - 1]['punched_at']))
-                || (isset($rows[$index + 1]) && $newAt > new DateTimeImmutable($rows[$index + 1]['punched_at']))) {
+                || ($index > 0 && ($newAt < new DateTimeImmutable($rows[$index - 1]['punched_at'])
+                    || ($newAt == new DateTimeImmutable($rows[$index - 1]['punched_at']) && (int) $punchId < (int) $rows[$index - 1]['id'])))
+                || (isset($rows[$index + 1]) && ($newAt > new DateTimeImmutable($rows[$index + 1]['punched_at'])
+                    || ($newAt == new DateTimeImmutable($rows[$index + 1]['punched_at']) && (int) $punchId > (int) $rows[$index + 1]['id'])))) {
                 $pdo->rollBack();
                 return false;
             }
             if ($newAt == $previousAt) {
                 $pdo->commit();
                 return true;
+            }
+            $isOpen = in_array($row['is_open'], [true, 1, '1', 't'], true);
+            $periodStart = !$isOpen && $index > 0 ? new DateTimeImmutable($rows[$index - 1]['punched_at']) : $newAt;
+            $periodEnd = $isOpen && isset($rows[$index + 1]) ? new DateTimeImmutable($rows[$index + 1]['punched_at']) : $newAt;
+            $statement = $pdo->prepare('SELECT day FROM (SELECT DISTINCT ON (day) day, day_off FROM core_ponto_days_off WHERE user_id = :user_id ORDER BY day, id DESC) days WHERE day_off');
+            $statement->execute(['user_id' => $userId]);
+            foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $offDay) {
+                $offStart = new DateTimeImmutable($offDay, new DateTimeZone('America/Sao_Paulo'));
+                if ($periodStart < $offStart->modify('+1 day') && $periodEnd >= $offStart) {
+                    $pdo->rollBack();
+                    return false;
+                }
             }
             $statement = $pdo->prepare('INSERT INTO core_ponto_adjustments (punch_id, actor_user_id, previous_at, adjusted_at) VALUES (:punch_id, :actor_id, :previous_at, :adjusted_at)');
             $statement->execute(['punch_id' => $punchId, 'actor_id' => $actorId, 'previous_at' => $previousAt->format('Y-m-d\TH:i:s.uP'), 'adjusted_at' => $newAt->format('Y-m-d\TH:i:s.uP')]);
@@ -91,6 +98,212 @@ function wf_ponto_adjust(PDO $pdo, int $actorId, int $userId, string $punchId, s
         }
         $pdo->rollBack();
         return false;
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $error;
+    }
+}
+
+// All administrative writers take the same locks before reading effective marks.
+function wf_ponto_lock_admin(PDO $pdo, int $actorId, int $userId): bool
+{
+    // Refresh reads after a competing writer releases the user lock.
+    $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    $statement = $pdo->prepare("SELECT id FROM core_users WHERE id = :id AND active = true AND username_normalized = 'adm' FOR UPDATE");
+    $statement->execute(['id' => $actorId]);
+    if (!$statement->fetchColumn()) {
+        return false;
+    }
+    $statement = $pdo->prepare("SELECT id FROM core_users WHERE id = :id AND active = true AND lower(trim(COALESCE(role, ''))) <> 'farmacia' FOR UPDATE");
+    $statement->execute(['id' => $userId]);
+    return (bool) $statement->fetchColumn();
+}
+
+function wf_ponto_set_day_off(PDO $pdo, int $actorId, int $userId, string $day, bool $dayOff): bool
+{
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $day, new DateTimeZone('America/Sao_Paulo'));
+    if (!$date || $date->format('Y-m-d') !== $day) {
+        return false;
+    }
+    $pdo->beginTransaction();
+    try {
+        if (!wf_ponto_lock_admin($pdo, $actorId, $userId)) {
+            $pdo->rollBack();
+            return false;
+        }
+        $statement = $pdo->prepare('SELECT day_off FROM core_ponto_days_off WHERE user_id = :user_id AND day = :day ORDER BY id DESC LIMIT 1');
+        $statement->execute(['user_id' => $userId, 'day' => $day]);
+        $current = in_array($statement->fetchColumn(), [true, 1, '1', 't'], true);
+        if ($current === $dayOff) {
+            $pdo->commit();
+            return true;
+        }
+        if ($dayOff) {
+            // Include overnight and still-open periods, even with no mark inside the day.
+            $statement = $pdo->prepare('WITH marks AS (SELECT is_open, punched_at, lead(punched_at) OVER (ORDER BY punched_at, id) AS next_at FROM core_ponto_effective_punches WHERE user_id = :user_id) SELECT 1 FROM marks WHERE (punched_at >= :mark_start AND punched_at < :mark_end) OR (is_open AND punched_at < :period_end AND COALESCE(next_at, clock_timestamp()) > :period_start) LIMIT 1');
+            $statement->execute(['user_id' => $userId, 'mark_start' => $date->format(DateTimeInterface::ATOM), 'mark_end' => $date->modify('+1 day')->format(DateTimeInterface::ATOM), 'period_start' => $date->format(DateTimeInterface::ATOM), 'period_end' => $date->modify('+1 day')->format(DateTimeInterface::ATOM)]);
+            if ($statement->fetchColumn()) {
+                $pdo->rollBack();
+                return false;
+            }
+        }
+        $statement = $pdo->prepare('INSERT INTO core_ponto_days_off (user_id, day, day_off, actor_user_id) VALUES (:user_id, :day, :day_off, :actor_id)');
+        $statement->bindValue(':user_id', $userId, PDO::PARAM_INT);
+        $statement->bindValue(':day', $day);
+        $statement->bindValue(':day_off', $dayOff, PDO::PARAM_BOOL);
+        $statement->bindValue(':actor_id', $actorId, PDO::PARAM_INT);
+        $statement->execute();
+        $pdo->commit();
+        return true;
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $error;
+    }
+}
+
+function wf_ponto_add_missing(PDO $pdo, int $actorId, int $userId, ?DateTimeImmutable $entry, ?DateTimeImmutable $exit, ?string $confirmation = null, ?array &$preview = null): bool
+{
+    $preview = null;
+    if (($entry === null && $exit === null) || ($entry !== null && $exit !== null && $entry >= $exit)) {
+        return false;
+    }
+    $pdo->beginTransaction();
+    try {
+        if (!wf_ponto_lock_admin($pdo, $actorId, $userId)) {
+            $pdo->rollBack();
+            return false;
+        }
+        $now = new DateTimeImmutable((string) $pdo->query('SELECT clock_timestamp()')->fetchColumn());
+        if (($entry !== null && $entry > $now) || ($exit !== null && $exit > $now)) {
+            $pdo->rollBack();
+            return false;
+        }
+        $statement = $pdo->prepare('SELECT effective.id, effective.is_open, effective.punched_at, original.punched_at AS original_at, original.is_open AS original_open, original.actor_user_id, (SELECT max(id) FROM core_ponto_adjustments WHERE punch_id = original.id) AS adjustment_id, (SELECT max(id) FROM core_ponto_reclassifications WHERE punch_id = original.id) AS reclassification_id FROM core_ponto_effective_punches effective JOIN core_ponto_punches original ON original.id = effective.id WHERE effective.user_id = :user_id ORDER BY effective.punched_at, effective.id');
+        $statement->execute(['user_id' => $userId]);
+        $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        $statement = $pdo->prepare('SELECT id, day, day_off FROM core_ponto_days_off WHERE user_id = :user_id ORDER BY id');
+        $statement->execute(['user_id' => $userId]);
+        $offHistory = $statement->fetchAll(PDO::FETCH_ASSOC);
+        $token = hash('sha256', serialize([$actorId, $userId, $entry?->format('U.u'), $exit?->format('U.u'), $rows, $offHistory]));
+        // A stale confirmation never falls through to an ordinary insertion or retry.
+        if ($confirmation !== null && !hash_equals($token, $confirmation)) {
+            $pdo->rollBack();
+            return false;
+        }
+        $additions = [];
+        $matching = 0;
+        $matchedIndexes = [];
+        foreach ([['at' => $entry, 'open' => true], ['at' => $exit, 'open' => false]] as $mark) {
+            if ($mark['at'] === null) {
+                continue;
+            }
+            $found = false;
+            foreach ($rows as $index => $row) {
+                // Original times remain the retry key after a later adjustment.
+                if ((int) $row['actor_user_id'] === $actorId && new DateTimeImmutable($row['original_at']) == $mark['at']
+                    && in_array($row['original_open'], [true, 1, '1', 't'], true) === $mark['open']) {
+                    $found = true;
+                    $matchedIndexes[] = $index;
+                    continue;
+                }
+                if (new DateTimeImmutable($row['punched_at']) != $mark['at']) {
+                    continue;
+                }
+                $pdo->rollBack();
+                return false;
+            }
+            if ($found) {
+                $matching++;
+            }
+            $additions[] = $mark;
+        }
+        if ($matching > 0) {
+            $adjacentPair = count($additions) !== 2 || (count($matchedIndexes) === 2
+                && $matchedIndexes[1] === $matchedIndexes[0] + 1
+                && in_array($rows[$matchedIndexes[0]]['is_open'], [true, 1, '1', 't'], true)
+                && !in_array($rows[$matchedIndexes[1]]['is_open'], [true, 1, '1', 't'], true));
+            $pdo->rollBack();
+            return $matching === count($additions) && $adjacentPair;
+        }
+        foreach ($additions as $mark) {
+            $rows[] = ['id' => PHP_INT_MAX, 'is_open' => $mark['open'], 'punched_at' => $mark['at']->format('Y-m-d\TH:i:s.uP')];
+        }
+        usort($rows, static function (array $a, array $b): int {
+            return (new DateTimeImmutable($a['punched_at']) <=> new DateTimeImmutable($b['punched_at'])) ?: ((int) $a['id'] <=> (int) $b['id']);
+        });
+        $expectOpen = true;
+        $inserted = false;
+        $changes = [];
+        foreach ($rows as &$row) {
+            $isNew = (int) $row['id'] === PHP_INT_MAX;
+            $open = in_array($row['is_open'], [true, 1, '1', 't'], true);
+            if ($open !== $expectOpen) {
+                // Only a correctly directed single mark may explicitly reclassify later marks.
+                if ($isNew || !$inserted || count($additions) !== 1) {
+                    unset($row);
+                    $pdo->rollBack();
+                    return false;
+                }
+                $row['previous_open'] = $open;
+                $row['is_open'] = $expectOpen;
+                $row['reclassify'] = true;
+                $changes[] = ['at' => (new DateTimeImmutable($row['punched_at']))->setTimezone(new DateTimeZone('America/Sao_Paulo'))->format('Y-m-d H:i:s'), 'open' => $expectOpen];
+            }
+            $inserted = $inserted || $isNew;
+            $expectOpen = !$expectOpen;
+        }
+        unset($row);
+        // Check complete resulting periods; an isolated exit can cross several days off.
+        $statement = $pdo->prepare('SELECT day FROM (SELECT DISTINCT ON (day) day, day_off FROM core_ponto_days_off WHERE user_id = :user_id ORDER BY day, id DESC) days WHERE day_off');
+        $statement->execute(['user_id' => $userId]);
+        $offDays = $statement->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($rows as $index => $row) {
+            if ((int) $row['id'] !== PHP_INT_MAX && empty($row['reclassify'])
+                && (!isset($rows[$index + 1]) || ((int) $rows[$index + 1]['id'] !== PHP_INT_MAX && empty($rows[$index + 1]['reclassify'])))) {
+                continue;
+            }
+            $start = new DateTimeImmutable($row['punched_at']);
+            $end = in_array($row['is_open'], [true, 1, '1', 't'], true)
+                ? (isset($rows[$index + 1]) ? new DateTimeImmutable($rows[$index + 1]['punched_at']) : (!empty($row['reclassify']) ? $now : $start)) : $start;
+            foreach ($offDays as $offDay) {
+                $offStart = new DateTimeImmutable($offDay, new DateTimeZone('America/Sao_Paulo'));
+                if ($start < $offStart->modify('+1 day') && $end >= $offStart) {
+                    $pdo->rollBack();
+                    return false;
+                }
+            }
+        }
+        if ($changes !== [] && $confirmation === null) {
+            $preview = ['token' => $token, 'changes' => $changes];
+            $pdo->rollBack();
+            return false;
+        }
+        $statement = $pdo->prepare('INSERT INTO core_ponto_punches (user_id, is_open, punched_at, actor_user_id) VALUES (:user_id, :is_open, :punched_at, :actor_id)');
+        foreach ($additions as $mark) {
+            $statement->bindValue(':user_id', $userId, PDO::PARAM_INT);
+            $statement->bindValue(':is_open', $mark['open'], PDO::PARAM_BOOL);
+            $statement->bindValue(':punched_at', $mark['at']->format('Y-m-d\TH:i:s.uP'));
+            $statement->bindValue(':actor_id', $actorId, PDO::PARAM_INT);
+            $statement->execute();
+        }
+        $statement = $pdo->prepare('INSERT INTO core_ponto_reclassifications (punch_id, actor_user_id, previous_open, adjusted_open, confirmation_token) VALUES (:punch_id, :actor_id, :previous_open, :adjusted_open, :token)');
+        foreach ($rows as $row) {
+            if (empty($row['reclassify'])) {
+                continue;
+            }
+            $statement->bindValue(':punch_id', $row['id']);
+            $statement->bindValue(':actor_id', $actorId, PDO::PARAM_INT);
+            $statement->bindValue(':previous_open', $row['previous_open'], PDO::PARAM_BOOL);
+            $statement->bindValue(':adjusted_open', $row['is_open'], PDO::PARAM_BOOL);
+            $statement->bindValue(':token', $token);
+            $statement->execute();
+        }
+        $pdo->commit();
+        return true;
     } catch (Throwable $error) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -108,15 +321,17 @@ function wf_ponto_month(PDO $pdo, int $userId, ?DateTimeImmutable $now = null): 
     $windowStart = $monthStart->modify('-' . ((int) $monthStart->format('N') - 1) . ' days');
     $windowEnd = $monthEnd->modify('+' . (8 - (int) $monthEnd->format('N')) . ' days');
     // Include the nearest mark on each side to close intervals crossing the window.
-    $statement = $pdo->prepare('SELECT id, is_open, punched_at, adjusted FROM core_ponto_effective_punches WHERE user_id = :user_id AND id >= COALESCE((SELECT id FROM core_ponto_effective_punches WHERE user_id = :previous_user AND punched_at < :window_start ORDER BY id DESC LIMIT 1), 0) AND id <= COALESCE((SELECT id FROM core_ponto_effective_punches WHERE user_id = :next_user AND punched_at >= :window_end ORDER BY id LIMIT 1), 9223372036854775807) ORDER BY id');
+    $statement = $pdo->prepare('SELECT id, is_open, punched_at, adjusted FROM core_ponto_effective_punches WHERE user_id = :user_id AND (punched_at >= :window_start OR id = (SELECT id FROM core_ponto_effective_punches WHERE user_id = :previous_user AND punched_at < :previous_start ORDER BY punched_at DESC, id DESC LIMIT 1)) AND (punched_at < :window_end OR id = (SELECT id FROM core_ponto_effective_punches WHERE user_id = :next_user AND punched_at >= :next_end ORDER BY punched_at, id LIMIT 1)) ORDER BY punched_at, id');
     $statement->execute([
         'user_id' => $userId, 'previous_user' => $userId, 'next_user' => $userId,
         'window_start' => $windowStart->format(DateTimeInterface::ATOM),
         'window_end' => $windowEnd->format(DateTimeInterface::ATOM),
+        'previous_start' => $windowStart->format(DateTimeInterface::ATOM),
+        'next_end' => $windowEnd->format(DateTimeInterface::ATOM),
     ]);
     $days = [];
     for ($date = $windowStart; $date < $windowEnd; $date = $date->modify('+1 day')) {
-        $days[$date->format('Y-m-d')] = ['date' => $date, 'marks' => [], 'seconds' => 0, 'in_month' => $date >= $monthStart && $date <= $monthEnd];
+        $days[$date->format('Y-m-d')] = ['date' => $date, 'marks' => [], 'seconds' => 0, 'day_off' => false, 'in_month' => $date >= $monthStart && $date <= $monthEnd];
     }
     $entry = null;
     while ($row = $statement->fetch(PDO::FETCH_ASSOC)) {
@@ -138,6 +353,11 @@ function wf_ponto_month(PDO $pdo, int $userId, ?DateTimeImmutable $now = null): 
             }
             $entry = null;
         }
+    }
+    $statement = $pdo->prepare('SELECT DISTINCT ON (day) day, day_off FROM core_ponto_days_off WHERE user_id = :user_id AND day >= :start_day AND day < :end_day ORDER BY day, id DESC');
+    $statement->execute(['user_id' => $userId, 'start_day' => $windowStart->format('Y-m-d'), 'end_day' => $windowEnd->format('Y-m-d')]);
+    foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $days[$row['day']]['day_off'] = in_array($row['day_off'], [true, 1, '1', 't'], true);
     }
     $weeks = [];
     $monthSeconds = 0;

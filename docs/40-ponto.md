@@ -2,13 +2,31 @@
 
 O atalho Ponto aparece ao lado do cartão do perfil na Home. O botão alterna entre **Bater entrada** e **Bater saída** a cada gravação. Para descontar um intervalo, bata a saída ao sair e a entrada ao voltar. A página **Ver meu ponto** mostra as batidas do mês e o tempo apurado. A hora da batida é definida pelo servidor e exibida no fuso `America/Sao_Paulo`.
 
-Cada semana aparece de segunda a domingo, com o número de batidas do dia, seus horários, o total diário e o total semanal comparado à meta de 42 h da escala 5×2. Nas semanas de virada, os dias do mês vizinho são identificados. A semana soma os sete dias e o total do mês soma suas próprias datas. Um período entra na soma após a saída. Períodos que atravessam meia-noite têm o tempo distribuído pelos dias correspondentes.
+## Calendário
 
-O Ponto usa a conta individual ativa da Home. Cada pessoa consulta e bate o próprio ponto. Apenas o login mestre exato `adm` pode selecionar outra conta ativa no histórico e ajustar horários existentes. O ajuste preserva a sequência original de entradas e saídas, impede horários futuros e mantém trilha com horário anterior, horário corrigido, autor e data do ajuste. As batidas originais permanecem gravadas.
+Em **Ver meu ponto**, use as setas para mudar de mês, clique no nome do mês para escolher outro do mesmo ano ou use **Hoje** para voltar ao mês atual. A seleção preserva a pessoa consultada. A página `/?ponto=1` aceita `mes=AAAA-MM` e reserva `usuario` ao login mestre.
+
+No computador, cada dia mostra o total e até quatro horários. A marca verde indica entrada e a laranja indica saída. Um asterisco identifica correções. Em telas pequenas, a grade prioriza os totais. Clique no dia para ver a quantidade e todas as batidas com segundos. Cada correção traz a indicação **Corrigido pelo administrador**.
+
+O total semanal soma de segunda a domingo, inclusive nas viradas de mês. A barra representa o progresso até as 42 horas da escala 5×2. O total do mês soma apenas suas datas. O cálculo usa segundos, inclui os períodos depois da saída e divide jornadas à meia-noite. A grade resume horas e minutos. O detalhe de cada dia mostra também os segundos.
+
+## Correções
+
+Cada pessoa consulta e bate o próprio ponto. Apenas o login mestre exato `adm` pode selecionar outra conta individual ativa e usar as ações abaixo. O perfil `admin` por si só não dá essa permissão.
+
+- **Ajustar** altera o horário de uma batida existente sem ultrapassar as batidas vizinhas.
+- **Incluir batida** aceita a entrada, a saída ou um período completo. Para preencher uma jornada inteira esquecida, informe os dois horários juntos. Se uma batida avulsa inverter entradas e saídas posteriores, confira a lista de mudanças e confirme ou cancele. A confirmação perde validade se o histórico mudar.
+- **Marcar folga** fica disponível em dias sem batidas nem horas trabalhadas, inclusive datas futuras. **Remover folga** libera a data para correções manuais. Uma batida real continua permitida em dia de folga e o histórico conserva ambos os registros.
+
+As correções manuais rejeitam horários futuros, sobreposições e períodos que atravessam folgas. As batidas originais permanecem gravadas.
 
 ## Operação
 
-O core PostgreSQL guarda `core_ponto_punches` e `core_ponto_adjustments`. A view `core_ponto_effective_punches` aplica o último ajuste válido. O backup diário do core também cobre essas tabelas. O formulário usa a sessão e o CSRF da Home. Cada batida verifica a última marcação vista na página e serializa a gravação por usuário para impedir que um reenvio ou clique duplicado inverta o estado.
+O core PostgreSQL guarda as batidas em `core_ponto_punches`. Novas linhas têm o instante de gravação em `recorded_at` e as inclusões manuais identificam o autor em `actor_user_id`. Os registros anteriores à migração mantêm esses campos nulos. Os ajustes de horário ficam em `core_ponto_adjustments` e os eventos de marcação e remoção de folga em `core_ponto_days_off`. A view `core_ponto_effective_punches` aplica as últimas correções. A ordenação por horário efetivo e ID permite inserir batidas retroativas. O backup diário do core cobre essas tabelas.
+
+As mudanças entre entrada e saída são gravadas em `core_ponto_reclassifications`, com tipo anterior e novo, autor, instante da ação e identificação da confirmação. A prévia é calculada sem alterar batidas. Na confirmação, o servidor confere novamente a pessoa, os horários, as correções e as folgas dentro da transação.
+
+Os formulários usam a sessão e o CSRF da Home. As ações `ponto_ajustar`, `ponto_incluir` e `ponto_folga` revalidam a conta mestre e a conta de destino dentro da transação. Cada batida verifica o último estado visto na página e serializa a gravação por usuário para impedir que um reenvio ou clique duplicado inverta o estado. Depois de uma reclassificação, o campo `ponto_expected_id` inclui a revisão além do ID da última batida para detectar abas desatualizadas.
 
 Antes de publicar o PHP em um ambiente, aplique a migração versionada. Use a conta dona do schema core e ajuste o nome do container e do banco conforme o ambiente.
 

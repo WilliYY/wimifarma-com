@@ -46,7 +46,7 @@ Para tarefas de arquitetura, banco, APIs, autenticacao, permissoes, seguranca, d
 
 ## Contexto atual
 
-- O Ponto integra a Home das contas individuais ativas. A escala 5×2 tem meta de 42 horas por semana de segunda a domingo. Cada usuário bate e consulta o próprio ponto. Somente o login mestre exato `adm` pode consultar a equipe e ajustar horários existentes. As batidas originais e os ajustes são preservados em tabelas do core Postgres. Antes de publicar, aplique `ops/postgres/ponto.sql` conforme `docs/40-ponto.md`.
+- O Ponto integra a Home das contas individuais ativas. O calendário mensal permite navegar entre meses e soma os períodos fechados por dia, semana e mês. A escala 5×2 mantém a meta semanal de 42 horas de segunda a domingo. Cada usuário bate e consulta o próprio ponto. Somente o login mestre exato `adm` pode consultar a equipe, marcar ou remover folga, incluir batidas esquecidas e ajustar horários. Quando a inclusão muda a direção das próximas batidas, exija prévia e confirmação do mestre. Preserve as batidas originais e a auditoria no core Postgres. Antes de publicar, aplique `ops/postgres/ponto.sql` conforme `docs/40-ponto.md`.
 
 - Desde 2026-11-25, o Pix por foto/PDF no Miauby WhatsApp pode ser lancado imediatamente com responsavel institucional `Wimifarma`, com `MIAUW_WHATSAPP_PIX_RECEIPT_AUTO_WIMIFARMA_ENABLED=true`. Preserve allowlist, card Financeiro, CNPJ/chave de destino, Pix efetivado, data/valor confiaveis e idempotencia do Financeiro. Agendado, pendente e inconclusivo nao gravam. O Pix por texto e a sangria mantem seus fluxos. Consulte `docs/21-miauby-whatsapp.md`.
 
