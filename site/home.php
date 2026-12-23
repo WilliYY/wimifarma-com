@@ -2376,7 +2376,7 @@ $modules = array_values(array_filter(
     $modules,
     static function (array $module) use ($homeModulePermissions, $homeUserIdentity, $homeUserLogin): bool {
         // Home visibility only: module permissions and direct access stay unchanged.
-        if ($homeUserLogin !== 'adm' && in_array((string) ($module['module_key'] ?? ''), array('miauw', 'tarefa', 'notas', 'comissao', 'pedidos'), true)) {
+        if ($homeUserLogin !== 'adm' && in_array((string) ($module['module_key'] ?? ''), array('miauw', 'tarefa', 'notas', 'comissao', 'pedidos', 'xp'), true)) {
             return false;
         }
 
@@ -2409,8 +2409,8 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Wimifarma</title>
     <?php if ($homePonto !== null): ?>
-        <link rel="stylesheet" href="/ponto.css?v=5">
-        <script src="/ponto.js?v=5" type="module"></script>
+        <link rel="stylesheet" href="/ponto.css?v=6">
+        <script src="/ponto.js?v=6" type="module"></script>
     <?php endif; ?>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
     <link rel="preload" as="image" type="image/svg+xml" fetchpriority="high" href="<?php echo wf_home_e($homeLogoUrl); ?>">
@@ -2451,7 +2451,7 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             inset: 0;
             z-index: -2;
             overflow: hidden;
-            background: #d9ecfb;
+            background: linear-gradient(165deg, #0758ab, #319fe4 56%, #e0f2fe);
         }
 
         .wf-backdrop video {
@@ -2950,16 +2950,19 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             gap: 13px;
             align-items: center;
             padding: 12px 14px;
-            border: 1px solid rgba(255, 211, 84, 0.76);
-            border-radius: 8px;
-            background:
-                linear-gradient(135deg, rgba(44, 24, 92, 0.92), rgba(17, 24, 39, 0.88)),
-                rgba(17, 24, 39, 0.88);
+            border: 1px solid #74cbfc;
+            border-radius: 14px;
+            background: radial-gradient(ellipse at 10% -20%, #185aa3, transparent 65%), linear-gradient(125deg,#0c305f,#0a1b38);
             color: #ffffff;
             text-decoration: none;
             box-shadow: 0 18px 34px rgba(15, 23, 42, 0.18);
-            backdrop-filter: blur(6px);
+            transition: transform .18s ease, border-color .18s ease;
         }
+
+        .wf-user-xp-card:is(:hover, :focus-visible) { transform: translateY(-2px); border-color: #ffe38a; }
+        .wf-user-xp-card:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+        .wf-user-xp-level b { color: #ffe48b; }
+        .wf-user-xp-link { color: #bfe6ff; margin-left: auto; }
 
         .wf-user-xp-avatar {
             width: 64px;
@@ -3020,8 +3023,8 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             display: block;
             margin-top: 3px;
             color: #dbeafe;
-            font-size: 0.8rem;
-            font-weight: 850;
+            font-size: 0.85rem;
+            font-weight: 650;
             line-height: 1.25;
         }
 
@@ -3031,8 +3034,8 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             gap: 6px 14px;
             margin-top: 8px;
             color: #fff7ed;
-            font-size: 0.78rem;
-            font-weight: 850;
+            font-size: 0.82rem;
+            font-weight: 700;
         }
 
         .wf-user-xp-stats span {
@@ -3054,7 +3057,10 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             border-radius: inherit;
             background: linear-gradient(90deg, #f59e0b, #fde047);
             box-shadow: 0 0 12px rgba(250, 204, 21, 0.45);
+            transform-origin: left;
+            animation: wf-xp-progress .38s ease-out;
         }
+        @keyframes wf-xp-progress { from { transform: scaleX(0); } }
 
         .wf-main {
             position: relative;
@@ -3091,8 +3097,7 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             height: auto;
             pointer-events: none;
             opacity: 0.98;
-            filter: drop-shadow(0 16px 24px rgba(15, 23, 42, 0.18));
-            transform: translate3d(var(--wf-runner-x, 16vw), var(--wf-runner-y, 58vh), 0) scaleX(var(--wf-runner-dir, 1));
+            transform: translate3d(16vw, 58vh, 0);
             will-change: transform;
         }
 
@@ -3132,7 +3137,6 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             background:
                 linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.94)),
                 rgba(255, 255, 255, 0.94);
-            backdrop-filter: blur(5px);
             color: #0f172a;
             text-decoration: none;
             box-shadow: 0 14px 30px rgba(15, 23, 42, 0.07);
@@ -3207,36 +3211,9 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
         }
 
         .wf-card.is-xp-card {
-            border: 14px solid transparent;
-            border-image: url("/xp/assets/moldura-card-home.svg?v=20260522d") 104 / 26px / 5px stretch;
-            background:
-                linear-gradient(rgba(255, 253, 237, 0.95), rgba(255, 253, 237, 0.95)) padding-box,
-                linear-gradient(135deg, rgba(255, 246, 199, 0.94), rgba(255, 253, 237, 0.98)) border-box;
-            padding: 8px 12px;
-            box-shadow: 0 18px 38px rgba(120, 78, 6, 0.12);
-        }
-
-        .wf-card.is-xp-card::before,
-        .wf-card.is-xp-card::after {
-            content: "";
-            position: absolute;
-            z-index: 1;
-            pointer-events: none;
-        }
-
-        .wf-card.is-xp-card::before {
-            inset: 14px;
-            border-radius: 7px;
-            background: rgba(255, 253, 238, 0.58);
-        }
-
-        .wf-card.is-xp-card::after {
-            display: none;
-        }
-
-        .wf-card.is-xp-card > * {
-            position: relative;
-            z-index: 2;
+            border-color: #e9b449;
+            background: linear-gradient(135deg, #fffdf6, #fff3cb);
+            box-shadow: inset 0 0 0 3px #fffbeb, inset 0 0 0 4px #efc55e, 0 12px 24px #72410c1a;
         }
 
         .wf-card h2 {
@@ -3315,7 +3292,6 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             .wf-main { padding: 8px 0 52px; }
             .wf-access, .wf-modules { gap: 12px; }
             .wf-card { min-height: 128px; padding: 12px 16px; gap: 8px; }
-            .wf-card.is-xp-card { padding: 4px 10px; }
         }
 
         @media (max-width: 1040px) {
@@ -3482,16 +3458,6 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                 font-size: 0.72rem;
             }
 
-            .wf-card.is-xp-card {
-                border-width: 11px;
-                border-image-width: 20px;
-                border-image-outset: 0;
-                padding: 12px 12px 13px;
-            }
-
-            .wf-card.is-xp-card::before {
-                inset: 11px;
-            }
         }
 
         @media (max-width: 360px) {
@@ -3507,6 +3473,7 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
         }
 
         @media (prefers-reduced-motion: reduce) {
+            .wf-runners, .wf-backdrop video { display: none; }
             *,
             *::before,
             *::after {
@@ -3628,7 +3595,12 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             <?php if ($homeCanUseXp || $homePonto !== null): ?>
                 <div class="wf-home-quick">
                     <?php if ($homeCanUseXp): ?>
-                        <section class="wf-user-xp" data-wf-xp-profile hidden aria-live="polite"></section>
+                        <section class="wf-user-xp" data-wf-xp-profile aria-live="polite">
+                            <a class="wf-user-xp-card" href="<?php echo wf_home_e(wf_home_url('/xp/')); ?>">
+                                <span class="wf-user-xp-avatar">XP</span>
+                                <span class="wf-user-xp-main"><strong><?php echo wf_home_e($homeUserLabel); ?></strong><span class="wf-user-xp-level">Ver XP ↗</span></span>
+                            </a>
+                        </section>
                     <?php endif; ?>
                     <?php if ($homePonto !== null): ?>
                         <?php wf_ponto_render_shortcut($homePonto['status'], $homePonto['csrf'], $homePonto['feedback']); ?>
@@ -3804,12 +3776,9 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
         }
 
         function initHomeRunners() {
-            var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+            var video = document.querySelector('.wf-backdrop video');
             var nodes = Array.prototype.slice.call(document.querySelectorAll('[data-wf-runner]'));
-
-            if (reducedMotion || nodes.length === 0) {
-                return;
-            }
 
             var pointer = {
                 x: window.innerWidth / 2,
@@ -3856,18 +3825,44 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                 pointer.active = false;
             });
 
-            var lastTick = performance.now();
+            var lastTick = 0;
+            var frame = 0;
+            var width = 0;
+            var height = 0;
+
+            function measure() {
+                width = window.innerWidth;
+                height = window.innerHeight;
+                states.forEach(function (state) {
+                    state.width = state.node.offsetWidth || 140;
+                    state.height = state.node.offsetHeight || 120;
+                });
+            }
+
+            function syncMotion() {
+                var paused = document.hidden || motion.matches;
+                if (video) {
+                    if (paused) video.pause();
+                    else video.play().catch(function () {});
+                }
+                if (frame) window.cancelAnimationFrame(frame);
+                frame = 0;
+                if (!paused && nodes.length) {
+                    measure();
+                    lastTick = performance.now();
+                    frame = window.requestAnimationFrame(tick);
+                }
+            }
 
             function tick(now) {
-                var dt = Math.min(32, now - lastTick) / 16.67;
+                frame = window.requestAnimationFrame(tick);
+                if (now - lastTick < 30) return;
+                var dt = Math.min(50, now - lastTick) / 16.67;
                 lastTick = now;
 
                 states.forEach(function (state, index) {
-                    var rect = state.node.getBoundingClientRect();
-                    var width = rect.width || 140;
-                    var height = rect.height || 120;
-                    var centerX = state.x + (width / 2);
-                    var centerY = state.y + (height / 2);
+                    var centerX = state.x + (state.width / 2);
+                    var centerY = state.y + (state.height / 2);
                     var dx = centerX - pointer.x;
                     var dy = centerY - pointer.y;
                     var distance = Math.max(1, Math.hypot(dx, dy));
@@ -3886,8 +3881,8 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                     state.x += state.vx * dt;
                     state.y += state.vy * dt;
 
-                    var maxX = Math.max(12, window.innerWidth - width - 12);
-                    var maxY = Math.max(68, window.innerHeight - height - 12);
+                    var maxX = Math.max(12, width - state.width - 12);
+                    var maxY = Math.max(68, height - state.height - 12);
 
                     if (state.x < 12 || state.x > maxX) {
                         state.vx *= -0.86;
@@ -3899,15 +3894,15 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                         state.y = clamp(state.y, 68, maxY);
                     }
 
-                    state.node.style.setProperty('--wf-runner-x', state.x.toFixed(1) + 'px');
-                    state.node.style.setProperty('--wf-runner-y', state.y.toFixed(1) + 'px');
-                    state.node.style.setProperty('--wf-runner-dir', state.vx < 0 ? '-1' : '1');
+                    state.node.style.transform = 'translate3d(' + state.x.toFixed(1) + 'px,' + state.y.toFixed(1) + 'px,0) scaleX(' + (state.vx < 0 ? -1 : 1) + ')';
                 });
-
-                window.requestAnimationFrame(tick);
             }
 
-            window.requestAnimationFrame(tick);
+            nodes.forEach(function (node) { node.addEventListener('load', measure, { once: true }); });
+            window.addEventListener('resize', measure);
+            document.addEventListener('visibilitychange', syncMotion);
+            motion.addEventListener('change', syncMotion);
+            syncMotion();
         }
 
         if (document.readyState === 'loading') {
@@ -4027,9 +4022,11 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                 return (parts[0].charAt(0) + (parts.length > 1 ? parts[parts.length - 1].charAt(0) : '')).toUpperCase();
             }
 
+            var fallback = holder.innerHTML;
+            var lastProfile = '';
             function hide() {
-                holder.hidden = true;
-                holder.innerHTML = '';
+                if (lastProfile) holder.innerHTML = fallback;
+                lastProfile = '';
                 if (access) {
                     access.classList.remove('has-xp-profile');
                 }
@@ -4037,7 +4034,7 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
 
             function payloadBelongsToCurrentUser(payload) {
                 if (!currentHomeUser || !payload || !payload.user || !payload.user.username) {
-                    return true;
+                    return false;
                 }
                 return String(payload.user.username || '').trim().toLowerCase() === currentHomeUser;
             }
@@ -4050,7 +4047,11 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                 }
 
                 var progress = xp.progress || {};
+                var signature = JSON.stringify(xp);
+                if (signature === lastProfile) return;
+                lastProfile = signature;
                 var percent = Math.max(0, Math.min(100, Number(progress.percent || 0)));
+                var toNext = Math.max(0, Number(progress.required_xp) - Number(progress.progress_xp));
                 var name = String(xp.name || (xp.is_admin ? 'ADM' : 'Funcionario'));
                 var rank = xp.is_admin ? 'ADM' : '#' + formatNumber(xp.rank || 0);
                 var photo = /^\/xp\/uploads\/(funcionarios|adm)\/[a-zA-Z0-9._-]+\.(jpg|jpeg|png|webp)$/.test(String(xp.photo_url || ''))
@@ -4060,17 +4061,16 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                     ? '<img src="' + escapeHtml(photo) + '" alt="' + escapeHtml(name) + '" loading="lazy" decoding="async">'
                     : '<span>' + escapeHtml(xp.is_admin ? 'ADM' : initials(name, 'XP')) + '</span>';
 
-                holder.innerHTML =
-                    '<a class="wf-user-xp-card" href="<?php echo wf_home_e(wf_home_url('/xp/')); ?>" aria-label="Abrir XP de ' + escapeHtml(name) + '">' +
+                var link = holder.querySelector('.wf-user-xp-card');
+                link.setAttribute('aria-label', 'Abrir XP de ' + name);
+                link.innerHTML =
                         '<div class="wf-user-xp-avatar">' + avatar + '</div>' +
                         '<div class="wf-user-xp-main">' +
                             '<div class="wf-user-xp-top"><strong>' + escapeHtml(name) + '</strong><span class="wf-user-xp-rank">' + escapeHtml(rank) + '</span></div>' +
-                            '<span class="wf-user-xp-level">Nivel ' + escapeHtml(progress.level || 1) + ' -> ' + escapeHtml(progress.next_level || 2) + ' · ' + escapeHtml(percent.toLocaleString('pt-BR', { maximumFractionDigits: 2 })) + '%</span>' +
-                            '<div class="wf-user-xp-stats"><span>Mes ' + escapeHtml(formatNumber(xp.month_xp)) + '</span><span>Total ' + escapeHtml(formatNumber(xp.total_xp)) + ' XP</span></div>' +
+                            '<span class="wf-user-xp-level"><b>Nível ' + escapeHtml(progress.level || 1) + '</b> · ' + escapeHtml(percent.toLocaleString('pt-BR', {maximumFractionDigits: 2})) + '%' + (toNext ? ' · Faltam ' + formatNumber(toNext) + ' XP' : '') + '</span>' +
+                            '<div class="wf-user-xp-stats"><span>Mês ' + formatNumber(xp.month_xp) + '</span><span>Total ' + formatNumber(xp.total_xp) + ' XP</span><span class="wf-user-xp-link">Ver XP ↗</span></div>' +
                             '<div class="wf-user-xp-bar" aria-hidden="true"><i class="wf-user-xp-fill" style="width: ' + escapeHtml(percent.toFixed(2)) + '%"></i></div>' +
-                        '</div>' +
-                    '</a>';
-                holder.hidden = false;
+                        '</div>';
                 if (access) {
                     access.classList.add('has-xp-profile');
                 }
@@ -4109,7 +4109,7 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
             }
 
             function load() {
-                if (loading) {
+                if (loading || document.hidden) {
                     return;
                 }
                 loading = true;

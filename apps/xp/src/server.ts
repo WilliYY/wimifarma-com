@@ -547,7 +547,8 @@ function playerDataAttrs(player: EmployeeView): string {
   const attrs: Record<string, string> = {
     'data-xp-player-name': player.name || 'Jogador',
     'data-xp-player-role': player.is_admin ? 'ADM' : 'Atendente XP',
-    'data-xp-player-level': `Nivel ${progress.level} -> ${progress.next_level}`,
+    'data-xp-player-level': `Nível ${progress.level} → ${progress.next_level}`,
+    'data-xp-level-number': String(progress.level),
     'data-xp-player-percent': formatPercent(progress.percent),
     'data-xp-player-percent-value': progress.percent.toFixed(2),
     'data-xp-player-progress': formatNumber(progress.progress_xp),
@@ -706,8 +707,8 @@ async function logCoreAudit(userId: number | null, action: string, entityType: s
   }
 }
 
-async function auditPg(action: string, entityType: string, entityId: string | null, summary: string, actorUserId: number | null): Promise<void> {
-  await pgPool.query(
+async function auditPg(action: string, entityType: string, entityId: string | null, summary: string, actorUserId: number | null, client: pg.Pool | pg.PoolClient = pgPool): Promise<void> {
+  await client.query(
     'INSERT INTO xp_audit_events (actor_user_id, action, entity_type, entity_id, summary) VALUES ($1, $2, $3, $4, $5)',
     [actorUserId, action, entityType, entityId, cleanText(summary, 255)],
   );
@@ -716,12 +717,15 @@ async function auditPg(action: string, entityType: string, entityId: string | nu
 async function syncCoreUsersFromXpEmployee(employeeId: number, employeeName: string, actorUserId: number | null): Promise<void> {
   const safeName = cleanText(employeeName, 180);
   if (employeeId <= 0 || !safeName) return;
+  let client: pg.PoolClient | undefined;
   try {
-    await corePgPool.query(
+    client = await corePgPool.connect();
+    await client.query('BEGIN');
+    await client.query(
       'UPDATE core_user_xp_links SET xp_employee_name = $2, updated_at = NOW() WHERE xp_employee_id = $1',
       [employeeId, safeName],
     );
-    const updated = await corePgPool.query<{ id: string }>(
+    const updated = await client.query<{ id: string }>(
       `UPDATE core_users u
           SET display_name = $2,
               updated_at = NOW()
@@ -733,7 +737,7 @@ async function syncCoreUsersFromXpEmployee(employeeId: number, employeeName: str
       [employeeId, safeName],
     );
     for (const row of updated.rows) {
-      await corePgPool.query(
+      await client.query(
         `INSERT INTO core_user_audit_events (actor_user_id, target_user_id, action, summary, metadata)
          VALUES ($1, $2, $3, $4, $5::jsonb)`,
         [
@@ -745,15 +749,19 @@ async function syncCoreUsersFromXpEmployee(employeeId: number, employeeName: str
         ],
       );
     }
-    await logCoreAudit(
-      actorUserId,
-      'xp_sincronizou_usuario',
-      'xp_employee',
-      String(employeeId),
-      `Nome XP sincronizado com Usuarios: ${safeName}.`,
+    await client.query(
+      `INSERT INTO core_audit_logs (actor_user_id, action, entity_type, entity_id, detail, metadata)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+      [actorUserId, 'xp_sincronizou_usuario', 'xp_employee', String(employeeId),
+        cleanText(`Nome XP sincronizado com Usuarios: ${safeName}.`, 255), JSON.stringify({ service: SERVICE_NAME })],
     );
+    await client.query('COMMIT');
   } catch (error) {
+    if (client) await client.query('ROLLBACK').catch(() => undefined);
     console.warn('[xp] failed to sync linked core users', error);
+    throw new Error('Dados salvos no XP, mas a sincronizacao do nome com Usuarios falhou. Confira o vinculo e tente salvar novamente.');
+  } finally {
+    client?.release();
   }
 }
 
@@ -1104,39 +1112,87 @@ async function updateEmployee(id: number, nameValue: unknown, file: Express.Mult
 }
 
 async function deactivateEmployee(id: number, userId: number): Promise<void> {
-  const employee = await findEmployee(id);
-  if (!employee) throw new Error('Funcionario nao encontrado.');
-  if (employee.system_key === XP_ADMIN_SYSTEM_KEY) throw new Error('O ADM e um perfil protegido e nao pode ser excluido.');
-  await pgPool.query("UPDATE xp_employees SET status = 'inativo', deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND status = 'ativo' AND deleted_at IS NULL", [id]);
-  await auditPg('xp_funcionario_inativado', 'xp_employee', String(id), `Funcionario XP inativado: ${employee.name}`, userId);
+  const client = await pgPool.connect();
+  try {
+    await client.query('BEGIN');
+    const current = await client.query<EmployeeRow>("SELECT * FROM xp_employees WHERE id = $1 AND status = 'ativo' AND deleted_at IS NULL FOR UPDATE", [id]);
+    const employee = current.rows[0];
+    if (!employee) throw new Error('Funcionario nao encontrado.');
+    if (employee.system_key === XP_ADMIN_SYSTEM_KEY) throw new Error('O ADM e um perfil protegido e nao pode ser excluido.');
+    await client.query("UPDATE xp_employees SET status = 'inativo', deleted_at = NOW(), updated_at = NOW() WHERE id = $1", [id]);
+    await auditPg('xp_funcionario_inativado', 'xp_employee', String(id), `Funcionario XP inativado: ${employee.name}`, userId, client);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
-async function createSale(employeeId: number, saleDateValue: unknown, amountValue: unknown, noteValue: unknown, userId: number): Promise<number> {
-  const employee = await findEmployee(employeeId);
-  if (!employee) throw new Error('Escolha um funcionario ativo.');
+async function createSale(employeeId: number, saleDateValue: unknown, amountValue: unknown, noteValue: unknown, userId: number, tokenValue: unknown): Promise<number> {
+  const token = String(tokenValue || '').toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(token)) {
+    throw new Error('Formulario de venda expirado. Atualize a pagina antes de lancar o XP.');
+  }
   const saleDate = validateSaleDate(saleDateValue);
   const amountCents = moneyToCents(amountValue);
   if (amountCents <= 0) throw new Error('Informe um valor de venda maior que zero.');
   const xpPoints = salesToPoints(amountCents);
   const note = cleanText(noteValue, 220);
-  const inserted = await pgPool.query<{ id: string }>(
-    'INSERT INTO xp_sales (employee_id, sale_date, amount_cents, xp_points, note, created_by) VALUES ($1, $2::date, $3, $4, $5, $6) RETURNING id',
-    [employeeId, saleDate, amountCents, xpPoints, note || null, userId],
-  );
-  const id = Number(inserted.rows[0].id);
-  await auditPg('xp_venda_lancada', 'xp_sale', String(id), `Venda XP lancada: ${centsToMoney(amountCents)} = ${formatNumber(xpPoints)} XP.`, userId);
-  return id;
+  const client = await pgPool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`xp:manual_sale:${token}`]);
+    const previous = await client.query<SaleRow>("SELECT *, sale_date::text AS sale_date FROM xp_sales WHERE source = 'manual_sale' AND source_entity_id = $1", [token]);
+    const sale = previous.rows[0];
+    if (sale) {
+      if (Number(sale.employee_id) !== employeeId || sale.sale_date !== saleDate || Number(sale.amount_cents) !== amountCents
+          || Number(sale.xp_points) !== xpPoints || (sale.note || '') !== note || Number(sale.created_by) !== userId) {
+        throw new Error('Este formulario ja foi usado para outro lancamento. Atualize a pagina.');
+      }
+      if (sale.deleted_at) throw new Error('Este lancamento ja foi cancelado. Atualize a pagina para criar outro.');
+      await client.query('COMMIT');
+      return Number(sale.id);
+    }
+    const employee = await client.query<EmployeeRow>("SELECT * FROM xp_employees WHERE id = $1 AND status = 'ativo' AND deleted_at IS NULL FOR UPDATE", [employeeId]);
+    if (!employee.rows[0]) throw new Error('Escolha um funcionario ativo.');
+    const inserted = await client.query<{ id: string }>(
+      `INSERT INTO xp_sales (employee_id, sale_date, amount_cents, xp_points, note, created_by, source, source_entity_id)
+       VALUES ($1, $2::date, $3, $4, $5, $6, 'manual_sale', $7) RETURNING id`,
+      [employeeId, saleDate, amountCents, xpPoints, note || null, userId, token],
+    );
+    const id = Number(inserted.rows[0].id);
+    await auditPg('xp_venda_lancada', 'xp_sale', String(id), `Venda XP lancada: ${centsToMoney(amountCents)} = ${formatNumber(xpPoints)} XP.`, userId, client);
+    await client.query('COMMIT');
+    return id;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function deleteSale(id: number, userId: number): Promise<void> {
   if (id <= 0) throw new Error('Lancamento invalido.');
-  const updated = await pgPool.query<SaleRow>(
-    'UPDATE xp_sales SET deleted_at = NOW(), deleted_by = $1 WHERE id = $2 AND deleted_at IS NULL RETURNING *',
-    [userId, id],
-  );
-  const sale = updated.rows[0];
-  if (!sale) throw new Error('Lancamento nao encontrado.');
-  await auditPg('xp_venda_cancelada', 'xp_sale', String(id), 'Lancamento XP cancelado.', userId);
+  const client = await pgPool.connect();
+  try {
+    await client.query('BEGIN');
+    const updated = await client.query<SaleRow>(
+      'UPDATE xp_sales SET deleted_at = NOW(), deleted_by = $1 WHERE id = $2 AND deleted_at IS NULL RETURNING *',
+      [userId, id],
+    );
+    const sale = updated.rows[0];
+    if (!sale) throw new Error('Lancamento nao encontrado.');
+    await auditPg('xp_venda_cancelada', 'xp_sale', String(id), 'Lancamento XP cancelado.', userId, client);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function postgresStats(): Promise<Record<string, unknown>> {
@@ -1215,13 +1271,13 @@ function renderPlayerButton(player: EmployeeView, compact = false): string {
   const photo = photoUrl(player.photo_path);
   const classes = compact ? `xp-game-player ${player.is_admin ? 'is-adm' : ''}` : `xp-node-player ${player.is_admin ? 'is-adm' : ''}`;
   if (compact) {
-    return `<button type="button" class="${classes}" data-xp-focus-employee="${e(player.id)}"${playerDataAttrs(player)}>
+    return `<button type="button" class="${classes}" data-xp-focus-employee="${e(player.id)}" aria-pressed="false"${playerDataAttrs(player)}>
       <span class="xp-game-avatar">
         ${photo ? `<img src="${e(photo)}" alt="${e(player.name)}" loading="lazy" decoding="async">` : `<i>${player.is_admin ? 'ADM' : e(employeeInitials(player.name))}</i>`}
       </span>
       <span class="xp-game-info">
-        <strong>${e(player.name)}</strong>
-        <small>${player.is_admin ? 'ADM' : `Nivel ${e(player.progress.level)} - ${e(formatPercent(player.progress.percent))}`}</small>
+        <strong><span>#${e(player.rank)}</span> ${e(player.name)}</strong>
+        <small>Nível ${e(player.progress.level)} · ${e(formatNumber(player.total_xp))} XP</small>
         <em class="${e(progressFillClass(player.progress))}"><b></b></em>
       </span>
     </button>`;
@@ -1250,9 +1306,9 @@ function renderMain(req: Request, user: User, data: { employees: EmployeeView[];
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>XP - Wimifarma</title>
     <link rel="icon" type="image/png" href="/cashback/favicon.png">
-    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20260525c">
+    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261223a">
     <link rel="stylesheet" href="/miauw/widget.css?v=20260610-miauby-video">
-    <script src="${BASE_PATH}/app.js?v=20260523d" defer></script>
+    <script src="${BASE_PATH}/app.js?v=20261223a" defer></script>
     <script src="/miauw/widget.js?v=20260610-miauby-video" defer></script>
 </head>
 <body class="xp-app-body ${activeTab === 'trilha' ? 'is-trail-view' : 'is-settings-view'}">
@@ -1271,12 +1327,13 @@ function renderMain(req: Request, user: User, data: { employees: EmployeeView[];
     </header>
 
     <main class="xp-page ${activeTab === 'trilha' ? 'is-trail-view' : 'is-settings-view'}" data-miauby-screen-object="modulo xp" data-miauby-screen-label="Modulo XP: ${e(sum.employee_count)} jogador(es)">
+        ${activeTab === 'trilha' ? renderTrail(employees, playersByLevel, levelStart, levelEnd, sum.total_xp, sum.top_employee) : `
         <section class="xp-hero xp-settings-only">
-            <div><h1>XP</h1></div>
+            <div><h1>Equipe XP</h1></div>
             <form class="xp-month" method="get">
                 <input type="hidden" name="tab" value="configuracoes">
                 <label>
-                    <span>Mes</span>
+                    <span>Mês</span>
                     <input type="month" name="month" value="${e(context.month)}">
                 </label>
                 <button type="submit" class="xp-btn">Ver</button>
@@ -1285,13 +1342,12 @@ function renderMain(req: Request, user: User, data: { employees: EmployeeView[];
         ${flash.message ? `<div class="xp-alert xp-settings-only ${e(flash.type)}">${e(flash.message)}</div>` : ''}
         <section class="xp-summary-grid xp-settings-only" aria-label="Resumo XP">
             <article><span>Jogadores</span><strong>${e(sum.employee_count)}</strong></article>
-            <article><span>XP do mes</span><strong>${e(formatNumber(sum.month_xp))}</strong></article>
+            <article><span>XP do mês</span><strong>${e(formatNumber(sum.month_xp))}</strong></article>
             <article><span>XP total</span><strong>${e(formatNumber(sum.total_xp))}</strong></article>
         </section>
         ${canManage ? renderAdmin(req, employees, adminProfile) : ''}
-        ${activeTab === 'trilha' ? renderTrail(employees, playersByLevel, levelStart, levelEnd, sum.total_xp, sum.top_employee) : ''}
         ${renderEmployees(req, employees, canManage)}
-        ${canManage ? renderRecent(req, data.recentSales) : ''}
+        ${canManage ? renderRecent(req, data.recentSales) : ''}`}
     </main>
 </body>
 </html>`;
@@ -1329,6 +1385,7 @@ function renderAdmin(req: Request, employees: EmployeeView[], adminProfile: { ph
       <form method="post" class="xp-form xp-form-sale">
         ${csrfField(req)}
         <input type="hidden" name="action" value="create_sale">
+        <input type="hidden" name="sale_token" value="${crypto.randomUUID()}">
         <label><span>Funcionario</span><select name="employee_id" required><option value="">Escolha</option>${employees
           .map((employee) => {
             const label = employee.is_admin ? `${employee.name} (ADM)` : employee.name;
@@ -1354,23 +1411,23 @@ function renderTrail(employees: EmployeeView[], playersByLevel: Map<number, Empl
       ${level > levelStart ? '<span class="xp-path" aria-hidden="true"></span>' : ''}
       <div class="xp-level-node">
         <img class="xp-level-art" src="${e(levelAsset(level))}" alt="" loading="lazy" decoding="async">
-        <strong>Nivel ${e(level)}</strong>
+        <strong>Nível ${e(level)}</strong>
         ${players.length ? `<div class="xp-node-players" aria-label="Funcionarios neste nivel">${visiblePlayers.map((player) => renderPlayerButton(player)).join('')}${players.length > visiblePlayers.length ? `<span class="xp-node-more">+${e(players.length - visiblePlayers.length)}</span>` : ''}</div>` : ''}
       </div>
     </article>`);
   }
   return `<section class="xp-world xp-trail-only" aria-label="Trilha de niveis XP">
     <div class="xp-world-hud">
-      <div class="xp-world-score"><span>Ranking atual</span><strong>${topEmployee ? e(topEmployee.name) : 'Sem jogadores'}</strong><small>${e(formatNumber(totalXp))} XP total na equipe</small></div>
+      <div class="xp-world-score"><span>Líder da equipe</span><strong>${topEmployee ? e(topEmployee.name) : 'Sem jogadores'}</strong><small>${e(formatNumber(totalXp))} XP na equipe</small></div>
       <div class="xp-world-controls" aria-label="Controles da trilha"><button type="button" data-xp-track-step="-1" aria-label="Voltar niveis">&lsaquo;</button><button type="button" data-xp-track-step="1" aria-label="Avancar niveis">&rsaquo;</button></div>
     </div>
-    <div class="xp-player-summary" data-xp-player-summary hidden>
+    <div class="xp-player-summary" data-xp-player-summary aria-live="polite" hidden>
       <button type="button" class="xp-player-summary-close" data-xp-player-summary-close aria-label="Fechar resumo">&times;</button>
       <span data-xp-summary-role>Atendente XP</span>
       <strong data-xp-summary-name>Jogador</strong>
       <small data-xp-summary-level>Nivel 1 -> 2</small>
       <div class="xp-player-summary-bar" data-xp-summary-bar"><i></i><b data-xp-summary-progress>0/30.000 XP</b></div>
-      <dl><div><dt>XP do mes</dt><dd data-xp-summary-month>0</dd></div><div><dt>XP total</dt><dd data-xp-summary-total>0</dd></div><div><dt>Progresso</dt><dd data-xp-summary-percent>0%</dd></div></dl>
+      <dl><div><dt>XP do mês</dt><dd data-xp-summary-month>0</dd></div><div><dt>XP total</dt><dd data-xp-summary-total>0</dd></div><div><dt>Progresso</dt><dd data-xp-summary-percent>0%</dd></div></dl>
     </div>
     <div class="xp-track-scroll" data-xp-track><div class="xp-track">${levels.join('')}</div></div>
     ${employees.length ? `<div class="xp-game-roster" aria-label="Placar de jogadores">${employees.map((employee) => renderPlayerButton(employee, true)).join('')}</div>` : ''}
@@ -1489,30 +1546,21 @@ app.use(express.urlencoded({ extended: false, limit: '128kb' }));
 app.use(BASE_PATH, express.static(publicDir, { index: false, dotfiles: 'ignore', setHeaders: setStaticAssetCacheHeaders }));
 
 app.get([`${BASE_PATH}/health`, `${BASE_PATH}/health.php`], asyncRoute(async (_req, res) => {
-  await pgPool.query('SELECT 1');
+  await Promise.all([pgPool.query('SELECT 1'), corePgPool.query('SELECT 1')]);
+  res.json({ ok: true, service: SERVICE_NAME });
+}));
+
+app.get(`${BASE_PATH}/internal/migration-status`, asyncRoute(async (req, res) => {
+  const user = await resolveSessionUser(req);
+  if (!user || user.username !== 'adm') {
+    res.status(user ? 403 : 401).json({ ok: false });
+    return;
+  }
   res.json({
     ok: true,
     service: SERVICE_NAME,
     version: SERVICE_VERSION,
-    base_path: BASE_PATH,
-    storage: {
-      provider: 'postgres',
-      database: env.POSTGRES_DB || 'wimifarma_xp',
-      legacy_mysql_required: false,
-      postgres: await postgresStats(),
-    },
     auth: await coreAuthHealth(),
-    rules: {
-      xp_per_1000_reais: XP_POINTS_PER_THOUSAND_REAIS,
-      first_level_requirement: XP_FIRST_LEVEL_REQUIREMENT,
-    },
-  });
-}));
-
-app.get(`${BASE_PATH}/internal/migration-status`, asyncRoute(async (_req, res) => {
-  res.json({
-    ok: true,
-    service: SERVICE_NAME,
     migration: null,
     postgres: await postgresStats(),
   });
@@ -1602,10 +1650,12 @@ async function renderXpPage(req: Request, res: Response): Promise<void> {
   const context = monthContext(req.query.month);
   const activeTab = req.query.tab === 'configuracoes' ? 'configuracoes' : 'trilha';
   const flash = takeFlash(req);
-  const profile = await adminProfile();
-  await syncAdminEmployee(profile.photo_path, user.id);
-  const employees = await listEmployees(context);
-  const sales = await recentSales(9);
+  const adminSettings = activeTab === 'configuracoes' && managerCanManage(user);
+  const [employees, profile, sales] = await Promise.all([
+    listEmployees(context),
+    adminSettings ? adminProfile() : { photo_path: '' },
+    adminSettings ? recentSales(9) : [],
+  ]);
   res.type('html').send(renderMain(req, user, { employees, adminProfile: profile, recentSales: sales, context, activeTab, flash }));
 }
 
@@ -1638,7 +1688,7 @@ app.post([`${BASE_PATH}/`, `${BASE_PATH}/index.php`, BASE_PATH], requireManagerB
       await deactivateEmployee(Number(req.body.employee_id || 0), user.id);
       setFlash(req, 'success', 'Usuario removido do XP.');
     } else if (action === 'create_sale') {
-      await createSale(Number(req.body.employee_id || 0), req.body.sale_date, req.body.amount, req.body.note, user.id);
+      await createSale(Number(req.body.employee_id || 0), req.body.sale_date, req.body.amount, req.body.note, user.id, req.body.sale_token);
       setFlash(req, 'success', 'XP calculado e lancado.');
     } else if (action === 'delete_sale') {
       await deleteSale(Number(req.body.sale_id || 0), user.id);
@@ -1676,6 +1726,9 @@ async function start(): Promise<void> {
   await withRetry('postgres', () => pgPool.query('SELECT 1'));
   await withRetry('core postgres', () => requireCorePgPool('startup').query('SELECT COUNT(*) FROM core_users'));
   await ensureSchema();
+  // Provision the reserved profile once, without rewriting it on every page view.
+  const admin = await pgPool.query("SELECT 1 FROM xp_employees WHERE system_key = $1 AND status = 'ativo' AND deleted_at IS NULL", [XP_ADMIN_SYSTEM_KEY]);
+  if (!admin.rowCount) await syncAdminEmployee((await adminProfile()).photo_path, null);
   app.listen(PORT, () => {
     console.log(`[xp] listening on ${PORT} at ${BASE_PATH}`);
   });

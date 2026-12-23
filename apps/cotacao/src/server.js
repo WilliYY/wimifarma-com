@@ -267,13 +267,10 @@ app.use(BASE_PATH, express.static(path.join(rootDir, 'public'), {
 
 io.engine.use(sessionMiddleware);
 io.use((socket, next) => {
-  const sessionUser = socket.request.session?.user;
-  if (!sessionUser) return next(new Error('unauthorized'));
-  Promise.resolve(authorizedCoreSessionUser(sessionUser, 'cotacao'))
+  Promise.resolve(authorizedSocketUser(socket))
     .then((user) => {
       if (!user) return next(new Error('unauthorized'));
       socket.user = user;
-      socket.request.session.user = user;
       return next();
     })
     .catch(() => next(new Error('unauthorized')));
@@ -775,11 +772,11 @@ async function authenticateCore(username, password) {
 }
 
 function hasHomeSsoCookie(req) {
-  return /(?:^|;\s*)WFHOME_SSO=/.test(String(req.get('cookie') || ''));
+  return /(?:^|;\s*)WFHOME_SSO=/.test(String(req.get?.('cookie') || req.headers?.cookie || ''));
 }
 
 async function homeSsoUsername(req) {
-  const cookie = String(req.get('cookie') || '');
+  const cookie = String(req.get?.('cookie') || req.headers?.cookie || '');
   if (!HOME_SSO_INTERNAL_URL || !hasHomeSsoCookie(req)) return null;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), HOME_SSO_TIMEOUT_MS);
@@ -840,6 +837,7 @@ function regenerateWithUser(req, user) {
         return;
       }
       req.session.user = user;
+      req.session.authenticationSource = 'home';
       req.session.csrfToken = crypto.randomBytes(24).toString('hex');
       if (returnTo) req.session.returnTo = returnTo;
       resolve();
@@ -847,22 +845,42 @@ function regenerateWithUser(req, user) {
   });
 }
 
-async function ensureSessionUser(req) {
+async function ensureSessionUser(req, { allowIdentityChange = true } = {}) {
+  if (!req.session) return null;
   const homeUser = await userByHomeSso(req);
-  let user = req.session.user || null;
-  if (homeUser && (!user || user.id !== homeUser.id)) {
-    await regenerateWithUser(req, homeUser);
-    user = homeUser;
+  let user = null;
+  if (hasHomeSsoCookie(req)) {
+    if (homeUser) {
+      if (!req.session.user || req.session.user.id !== homeUser.id) {
+        if (!allowIdentityChange) return null;
+        await regenerateWithUser(req, homeUser);
+      }
+      req.session.authenticationSource = 'home';
+      user = homeUser;
+    }
+  } else if (req.session.authenticationSource === 'direct') {
+    user = req.session.user || null;
   }
-  if (!user) return null;
-  const authorizedUser = await authorizedCoreSessionUser(user, 'cotacao');
+  const authorizedUser = user ? await authorizedCoreSessionUser(user, 'cotacao') : null;
   if (!authorizedUser) {
     delete req.session.user;
     delete req.session.csrfToken;
+    delete req.session.authenticationSource;
     return null;
   }
   req.session.user = authorizedUser;
   return authorizedUser;
+}
+
+async function authorizedSocketUser(socket) {
+  const req = socket.request;
+  if (!req.session) return null;
+  await new Promise((resolve, reject) => {
+    req.session.reload((error) => error ? reject(error) : resolve());
+  });
+  const user = await ensureSessionUser(req, { allowIdentityChange: false });
+  if (socket.user && user?.id !== socket.user.id) return null;
+  return user;
 }
 
 async function coreAuthHealth() {
@@ -1339,8 +1357,8 @@ async function normalizeColumnOrder(quoteId, db = pgPool) {
   }
 }
 
-async function visibleColumns(quoteId) {
-  const result = await pgPool.query(
+async function visibleColumns(quoteId, db = pgPool) {
+  const result = await db.query(
     `SELECT *
      FROM cotacao_v2_columns
      WHERE quote_id = $1
@@ -1423,10 +1441,10 @@ function isComputedColumn(column) {
   return columnOption(column, 'computed');
 }
 
-async function findColumnByKey(quoteId, columnKey, { visibleOnly = false, editableOnly = false } = {}) {
+async function findColumnByKey(quoteId, columnKey, { visibleOnly = false, editableOnly = false } = {}, db = pgPool) {
   const key = String(columnKey || '');
   if (!key) return null;
-  const result = await pgPool.query(
+  const result = await db.query(
     `SELECT *
      FROM cotacao_v2_columns
      WHERE quote_id = $1
@@ -1604,57 +1622,51 @@ function sanitizeColumnLabel(value, fallback) {
   return label || fallback;
 }
 
-async function addDistributorColumn(quoteId, anchorKey, placement, label) {
-  const client = await pgPool.connect();
-  try {
-    await client.query('BEGIN');
-    const current = await client.query(
-      `SELECT *
-       FROM cotacao_v2_columns
-       WHERE quote_id = $1
-         AND COALESCE((options->>'hidden')::boolean, false) = false
-       ORDER BY position ASC, label ASC
-       FOR UPDATE`,
-      [quoteId]
-    );
-    const columns = current.rows;
-    const distributorCount = columns.filter(isDistributorColumn).length;
-    const winnerIndex = Math.max(0, columns.findIndex((column) => column.key === 'quem_ganhou'));
-    const anchorIndex = columns.findIndex((column) => column.key === anchorKey && isDistributorColumn(column));
-    const insertIndex = anchorIndex === -1
-      ? winnerIndex
-      : anchorIndex + (placement === 'before' ? 0 : 1);
-    const key = `distribuidora_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
-    const finalLabel = sanitizeColumnLabel(label, `Distribuidora ${distributorCount + 1}`);
-    const inserted = await client.query(
-      `INSERT INTO cotacao_v2_columns (quote_id, key, label, type, position, width, locked, options)
-       VALUES ($1, $2, $3, 'currency', $4, 150, false, $5::jsonb)
-       RETURNING *`,
-      [quoteId, key, finalLabel, columns.length + 1, JSON.stringify({ kind: 'distributor', tone: 'supplier-custom' })]
-    );
-    const ordered = [
-      ...columns.slice(0, insertIndex).map((column) => column.key),
-      key,
-      ...columns.slice(insertIndex).map((column) => column.key)
-    ];
-    for (let index = 0; index < ordered.length; index += 1) {
-      await client.query(
-        'UPDATE cotacao_v2_columns SET position = $3, updated_at = now() WHERE quote_id = $1 AND key = $2',
-        [quoteId, ordered[index], index + 1]
-      );
-    }
-    await client.query('COMMIT');
-    return inserted.rows[0];
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
+async function addDistributorColumn(quoteId, anchorKey, placement, label, client = null) {
+  if (!client) {
+    return withTransaction(pgPool, (db) => addDistributorColumn(quoteId, anchorKey, placement, label, db));
   }
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quoteId}`]);
+  const current = await client.query(
+    `SELECT *
+     FROM cotacao_v2_columns
+     WHERE quote_id = $1
+       AND COALESCE((options->>'hidden')::boolean, false) = false
+     ORDER BY position ASC, label ASC
+     FOR UPDATE`,
+    [quoteId]
+  );
+  const columns = current.rows;
+  const distributorCount = columns.filter(isDistributorColumn).length;
+  const winnerIndex = Math.max(0, columns.findIndex((column) => column.key === 'quem_ganhou'));
+  const anchorIndex = columns.findIndex((column) => column.key === anchorKey && isDistributorColumn(column));
+  const insertIndex = anchorIndex === -1
+    ? winnerIndex
+    : anchorIndex + (placement === 'before' ? 0 : 1);
+  const key = `distribuidora_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  const finalLabel = sanitizeColumnLabel(label, `Distribuidora ${distributorCount + 1}`);
+  const inserted = await client.query(
+    `INSERT INTO cotacao_v2_columns (quote_id, key, label, type, position, width, locked, options)
+     VALUES ($1, $2, $3, 'currency', $4, 150, false, $5::jsonb)
+     RETURNING *`,
+    [quoteId, key, finalLabel, columns.length + 1, JSON.stringify({ kind: 'distributor', tone: 'supplier-custom' })]
+  );
+  const ordered = [
+    ...columns.slice(0, insertIndex).map((column) => column.key),
+    key,
+    ...columns.slice(insertIndex).map((column) => column.key)
+  ];
+  for (let index = 0; index < ordered.length; index += 1) {
+    await client.query(
+      'UPDATE cotacao_v2_columns SET position = $3, updated_at = now() WHERE quote_id = $1 AND key = $2',
+      [quoteId, ordered[index], index + 1]
+    );
+  }
+  return inserted.rows[0];
 }
 
-async function logColumnAudit({ quoteId, columnKey, action, before = {}, after = {}, user, clientId = null }) {
-  await pgPool.query(
+async function logColumnAudit({ quoteId, columnKey, action, before = {}, after = {}, user, clientId = null, db = pgPool }) {
+  await db.query(
     `INSERT INTO cotacao_v2_column_audit (quote_id, column_key, action, before, after, user_id, username, client_id)
      VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8)`,
     [
@@ -1670,8 +1682,8 @@ async function logColumnAudit({ quoteId, columnKey, action, before = {}, after =
   );
 }
 
-async function renameDistributorColumn(quoteId, columnKey, label, user, clientId) {
-  const current = await pgPool.query(
+async function renameDistributorColumn(quoteId, columnKey, label, user, clientId, db = pgPool) {
+  const current = await db.query(
     `SELECT *
      FROM cotacao_v2_columns
      WHERE quote_id = $1
@@ -1687,7 +1699,7 @@ async function renameDistributorColumn(quoteId, columnKey, label, user, clientId
     throw error;
   }
   const nextLabel = sanitizeColumnLabel(label, column.label);
-  const updated = await pgPool.query(
+  const updated = await db.query(
     `UPDATE cotacao_v2_columns
      SET label = $3, updated_at = now()
      WHERE quote_id = $1 AND key = $2
@@ -1701,67 +1713,62 @@ async function renameDistributorColumn(quoteId, columnKey, label, user, clientId
     before: { label: column.label },
     after: { label: updated.rows[0].label },
     user,
-    clientId
+    clientId,
+    db
   });
   return updated.rows[0];
 }
 
-async function moveDistributorColumn(quoteId, columnKey, direction, user, clientId) {
-  const client = await pgPool.connect();
-  try {
-    await client.query('BEGIN');
-    const current = await client.query(
-      `SELECT *
-       FROM cotacao_v2_columns
-       WHERE quote_id = $1
-         AND COALESCE((options->>'hidden')::boolean, false) = false
-       ORDER BY position ASC, label ASC
-       FOR UPDATE`,
-      [quoteId]
-    );
-    const columns = current.rows;
-    const column = columns.find((item) => item.key === columnKey);
-    if (!isDistributorColumn(column)) {
-      const error = new Error('Somente distribuidoras podem ser reordenadas.');
-      error.status = 422;
-      throw error;
-    }
-    const distributors = columns.filter(isDistributorColumn);
-    const fromIndex = distributors.findIndex((item) => item.key === columnKey);
-    const delta = direction === 'left' ? -1 : 1;
-    const toIndex = fromIndex + delta;
-    if (toIndex < 0 || toIndex >= distributors.length) {
-      await client.query('COMMIT');
-      return column;
-    }
-    const reordered = distributors.slice();
-    const [moved] = reordered.splice(fromIndex, 1);
-    reordered.splice(toIndex, 0, moved);
-    let distributorIndex = 0;
-    const ordered = columns.map((item) => (isDistributorColumn(item) ? reordered[distributorIndex++] : item));
-    for (let index = 0; index < ordered.length; index += 1) {
-      await client.query(
-        'UPDATE cotacao_v2_columns SET position = $3, updated_at = now() WHERE quote_id = $1 AND key = $2',
-        [quoteId, ordered[index].key, index + 1]
-      );
-    }
-    await client.query('COMMIT');
-    await logColumnAudit({
-      quoteId,
-      columnKey,
-      action: 'move',
-      before: { position: column.position },
-      after: { direction, fromIndex, toIndex },
-      user,
-      clientId
-    });
-    return { ...column, position: toIndex + 1 };
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
+async function moveDistributorColumn(quoteId, columnKey, direction, user, clientId, client = null) {
+  if (!client) {
+    return withTransaction(pgPool, (db) => moveDistributorColumn(quoteId, columnKey, direction, user, clientId, db));
   }
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quoteId}`]);
+  const current = await client.query(
+    `SELECT *
+     FROM cotacao_v2_columns
+     WHERE quote_id = $1
+       AND COALESCE((options->>'hidden')::boolean, false) = false
+     ORDER BY position ASC, label ASC
+     FOR UPDATE`,
+    [quoteId]
+  );
+  const columns = current.rows;
+  const column = columns.find((item) => item.key === columnKey);
+  if (!isDistributorColumn(column)) {
+    const error = new Error('Somente distribuidoras podem ser reordenadas.');
+    error.status = 422;
+    throw error;
+  }
+  const distributors = columns.filter(isDistributorColumn);
+  const fromIndex = distributors.findIndex((item) => item.key === columnKey);
+  const delta = direction === 'left' ? -1 : 1;
+  const toIndex = fromIndex + delta;
+  if (toIndex < 0 || toIndex >= distributors.length) {
+    return column;
+  }
+  const reordered = distributors.slice();
+  const [moved] = reordered.splice(fromIndex, 1);
+  reordered.splice(toIndex, 0, moved);
+  let distributorIndex = 0;
+  const ordered = columns.map((item) => (isDistributorColumn(item) ? reordered[distributorIndex++] : item));
+  for (let index = 0; index < ordered.length; index += 1) {
+    await client.query(
+      'UPDATE cotacao_v2_columns SET position = $3, updated_at = now() WHERE quote_id = $1 AND key = $2',
+      [quoteId, ordered[index].key, index + 1]
+    );
+  }
+  await logColumnAudit({
+    quoteId,
+    columnKey,
+    action: 'move',
+    before: { position: column.position },
+    after: { direction, fromIndex, toIndex },
+    user,
+    clientId,
+    db: client
+  });
+  return { ...column, position: toIndex + 1 };
 }
 
 function normalizeStyleTarget(body) {
@@ -3033,7 +3040,7 @@ function renderApp(req) {
   </script>
   <script src="${BASE_PATH}/socket.io/socket.io.js"></script>
   <script src="${BASE_PATH}/product-similarity.js?v=20260828-similar-products"></script>
-  <script src="${BASE_PATH}/app.js?v=20261117-editing-safety"></script>
+  <script src="${BASE_PATH}/app.js?v=20261223-session-styles"></script>
   <script src="/miauw/widget.js?v=20260610-miauby-video" defer></script>
 </body>
 </html>`;
@@ -3112,6 +3119,7 @@ app.post(`${BASE_PATH}/login.php`, asyncRoute(async (req, res) => {
     });
   });
   req.session.user = user;
+  req.session.authenticationSource = 'direct';
   req.session.csrfToken = crypto.randomBytes(24).toString('hex');
   return res.redirect(`${BASE_PATH}/`);
 }));
@@ -3144,33 +3152,40 @@ function findDistributorColumnByName(columns, name) {
 }
 
 async function ensureInternalDistributorColumn(quoteId, supplierName, actor) {
-  let columns = await visibleColumns(quoteId);
-  let column = findDistributorColumnByName(columns, supplierName);
-  if (column) {
-    return { column, columns, created: false, eventId: null };
-  }
+  const { column: visibleColumn, columns, created, event } = await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quoteId}`]);
+    let columns = await visibleColumns(quoteId, client);
+    let column = findDistributorColumnByName(columns, supplierName);
+    if (column) {
+      return { column, columns, created: false, event: null };
+    }
 
-  const distributors = columns.filter(isDistributorColumn);
-  const anchorKey = distributors.length ? distributors[distributors.length - 1].key : '';
-  column = await addDistributorColumn(quoteId, anchorKey, 'after', supplierName);
-  columns = await visibleColumns(quoteId);
-  const visibleColumn = columns.find((item) => item.key === column.key) || column;
-  await logColumnAudit({
-    quoteId,
-    columnKey: visibleColumn.key,
-    action: 'create_internal',
-    after: visibleColumn,
-    user: actor,
-    clientId: INTERNAL_CLIENT_ID
+    const distributors = columns.filter(isDistributorColumn);
+    const anchorKey = distributors.length ? distributors[distributors.length - 1].key : '';
+    column = await addDistributorColumn(quoteId, anchorKey, 'after', supplierName, client);
+    columns = await visibleColumns(quoteId, client);
+    const visibleColumn = columns.find((item) => item.key === column.key) || column;
+    await logColumnAudit({
+      quoteId,
+      columnKey: visibleColumn.key,
+      action: 'create_internal',
+      after: visibleColumn,
+      user: actor,
+      clientId: INTERNAL_CLIENT_ID,
+      db: client
+    });
+    const event = await appendEvent({
+      quoteId,
+      type: 'column_created',
+      columnKey: visibleColumn.key,
+      payload: { column: visibleColumn, columns, source: 'miauby_cotacao_rapida' },
+      user: actor,
+      clientId: INTERNAL_CLIENT_ID,
+      db: client
+    });
+    return { column: visibleColumn, columns, created: true, event };
   });
-  const event = await appendEvent({
-    quoteId,
-    type: 'column_created',
-    columnKey: visibleColumn.key,
-    payload: { column: visibleColumn, columns, source: 'miauby_cotacao_rapida' },
-    user: actor,
-    clientId: INTERNAL_CLIENT_ID
-  });
+  if (!created) return { column: visibleColumn, columns, created: false, eventId: null };
   io.to(`quote:${quoteId}`).emit('columns:changed', {
     type: 'column_created',
     column: visibleColumn,
@@ -4146,6 +4161,17 @@ app.post(`${BASE_PATH}/api/internal/cotacoes-rapidas`, requireInternalToken, asy
   });
 }));
 
+app.get(`${BASE_PATH}/api/session`, asyncRoute(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = await ensureSessionUser(req, { allowIdentityChange: false });
+  if (!user) return res.status(401).json({ ok: false, error: 'Login necessario.' });
+  return res.json({
+    ok: true,
+    userId: user.id,
+    csrfValid: Boolean(req.session.csrfToken) && req.get('X-CSRF-Token') === req.session.csrfToken
+  });
+}));
+
 app.get(`${BASE_PATH}/api/bootstrap`, requireApiAuth, asyncRoute(async (req, res) => {
   const sheet = await loadSheet();
   const presence = await activePresence(sheet.quote.id);
@@ -4389,21 +4415,27 @@ app.delete(`${BASE_PATH}/api/rows/:id`, requireApiAuth, verifyCsrf, asyncRoute(a
 app.post(`${BASE_PATH}/api/columns`, requireApiAuth, verifyCsrf, asyncRoute(async (req, res) => {
   const quote = await getOrCreateDefaultQuote();
   const clientId = String(req.body.clientId || '');
-  const createdColumn = await addDistributorColumn(
-    quote.id,
-    String(req.body.anchorKey || ''),
-    String(req.body.placement || 'after') === 'before' ? 'before' : 'after',
-    req.body.label
-  );
-  const columns = await visibleColumns(quote.id);
-  const column = columns.find((item) => item.key === createdColumn.key) || createdColumn;
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'column_created',
-    columnKey: column.key,
-    payload: { column, columns },
-    user: req.session.user,
-    clientId
+  const { columns, column, event } = await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quote.id}`]);
+    const createdColumn = await addDistributorColumn(
+      quote.id,
+      String(req.body.anchorKey || ''),
+      String(req.body.placement || 'after') === 'before' ? 'before' : 'after',
+      req.body.label,
+      client
+    );
+    const columns = await visibleColumns(quote.id, client);
+    const column = columns.find((item) => item.key === createdColumn.key) || createdColumn;
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'column_created',
+      columnKey: column.key,
+      payload: { column, columns },
+      user: req.session.user,
+      clientId,
+      db: client
+    });
+    return { columns, column, event };
   });
   io.to(`quote:${quote.id}`).emit('columns:changed', { type: 'column_created', column, columns, eventId: Number(event.id), clientId });
   res.json({ ok: true, column, columns, eventId: Number(event.id) });
@@ -4412,20 +4444,26 @@ app.post(`${BASE_PATH}/api/columns`, requireApiAuth, verifyCsrf, asyncRoute(asyn
 app.post(`${BASE_PATH}/api/columns/:key/rename`, requireApiAuth, verifyCsrf, asyncRoute(async (req, res) => {
   const quote = await getOrCreateDefaultQuote();
   const clientId = String(req.body.clientId || '');
-  const column = await renameDistributorColumn(
-    quote.id,
-    String(req.params.key || ''),
-    req.body.label,
-    req.session.user,
-    clientId
-  );
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'column_renamed',
-    columnKey: column.key,
-    payload: { column },
-    user: req.session.user,
-    clientId
+  const { column, event } = await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quote.id}`]);
+    const column = await renameDistributorColumn(
+      quote.id,
+      String(req.params.key || ''),
+      req.body.label,
+      req.session.user,
+      clientId,
+      client
+    );
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'column_renamed',
+      columnKey: column.key,
+      payload: { column },
+      user: req.session.user,
+      clientId,
+      db: client
+    });
+    return { column, event };
   });
   io.to(`quote:${quote.id}`).emit('columns:changed', { type: 'column_renamed', column, eventId: Number(event.id), clientId });
   res.json({ ok: true, column, eventId: Number(event.id) });
@@ -4434,23 +4472,29 @@ app.post(`${BASE_PATH}/api/columns/:key/rename`, requireApiAuth, verifyCsrf, asy
 app.post(`${BASE_PATH}/api/columns/:key/move`, requireApiAuth, verifyCsrf, asyncRoute(async (req, res) => {
   const quote = await getOrCreateDefaultQuote();
   const clientId = String(req.body.clientId || '');
-  const movedColumn = await moveDistributorColumn(
-    quote.id,
-    String(req.params.key || ''),
-    String(req.body.direction || 'right') === 'left' ? 'left' : 'right',
-    req.session.user,
-    clientId
-  );
-  await normalizeColumnOrder(quote.id);
-  const columns = await visibleColumns(quote.id);
-  const column = columns.find((item) => item.key === movedColumn.key) || movedColumn;
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'column_moved',
-    columnKey: column.key,
-    payload: { column, columns },
-    user: req.session.user,
-    clientId
+  const { columns, column, event } = await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quote.id}`]);
+    const movedColumn = await moveDistributorColumn(
+      quote.id,
+      String(req.params.key || ''),
+      String(req.body.direction || 'right') === 'left' ? 'left' : 'right',
+      req.session.user,
+      clientId,
+      client
+    );
+    await normalizeColumnOrder(quote.id, client);
+    const columns = await visibleColumns(quote.id, client);
+    const column = columns.find((item) => item.key === movedColumn.key) || movedColumn;
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'column_moved',
+      columnKey: column.key,
+      payload: { column, columns },
+      user: req.session.user,
+      clientId,
+      db: client
+    });
+    return { columns, column, event };
   });
   io.to(`quote:${quote.id}`).emit('columns:changed', { type: 'column_moved', column, columns, eventId: Number(event.id), clientId });
   res.json({ ok: true, column, columns, eventId: Number(event.id) });
@@ -4459,36 +4503,44 @@ app.post(`${BASE_PATH}/api/columns/:key/move`, requireApiAuth, verifyCsrf, async
 app.delete(`${BASE_PATH}/api/columns/:key`, requireApiAuth, verifyCsrf, asyncRoute(async (req, res) => {
   const quote = await getOrCreateDefaultQuote();
   const columnKey = String(req.params.key || '');
-  const column = await findColumnByKey(quote.id, columnKey, { visibleOnly: true });
-  if (!isDistributorColumn(column)) {
-    return res.status(422).json({ ok: false, error: 'Somente colunas de distribuidoras podem ser apagadas.' });
-  }
-  await pgPool.query(
-    `UPDATE cotacao_v2_columns
-     SET options = jsonb_set(COALESCE(options, '{}'::jsonb), '{hidden}', 'true'::jsonb, true),
-         updated_at = now()
-     WHERE quote_id = $1
-       AND key = $2`,
-    [quote.id, columnKey]
-  );
-  await logColumnAudit({
-    quoteId: quote.id,
-    columnKey,
-    action: 'delete',
-    before: column,
-    after: { hidden: true },
-    user: req.session.user,
-    clientId: String(req.body?.clientId || '')
-  });
-  await normalizeColumnOrder(quote.id);
-  const columns = await visibleColumns(quote.id);
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'column_deleted',
-    columnKey,
-    payload: { columnKey, columns },
-    user: req.session.user,
-    clientId: String(req.body?.clientId || '')
+  const { columns, event } = await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quote.id}`]);
+    const column = await findColumnByKey(quote.id, columnKey, { visibleOnly: true }, client);
+    if (!isDistributorColumn(column)) {
+      const error = new Error('Somente colunas de distribuidoras podem ser apagadas.');
+      error.status = 422;
+      throw error;
+    }
+    await client.query(
+      `UPDATE cotacao_v2_columns
+       SET options = jsonb_set(COALESCE(options, '{}'::jsonb), '{hidden}', 'true'::jsonb, true),
+           updated_at = now()
+       WHERE quote_id = $1
+         AND key = $2`,
+      [quote.id, columnKey]
+    );
+    await logColumnAudit({
+      quoteId: quote.id,
+      columnKey,
+      action: 'delete',
+      before: column,
+      after: { hidden: true },
+      user: req.session.user,
+      clientId: String(req.body?.clientId || ''),
+      db: client
+    });
+    await normalizeColumnOrder(quote.id, client);
+    const columns = await visibleColumns(quote.id, client);
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'column_deleted',
+      columnKey,
+      payload: { columnKey, columns },
+      user: req.session.user,
+      clientId: String(req.body?.clientId || ''),
+      db: client
+    });
+    return { columns, event };
   });
   io.to(`quote:${quote.id}`).emit('columns:changed', { type: 'column_deleted', columnKey, columns, eventId: Number(event.id), clientId: String(req.body?.clientId || '') });
   res.json({ ok: true, columnKey, columns, eventId: Number(event.id) });
@@ -4497,46 +4549,54 @@ app.delete(`${BASE_PATH}/api/columns/:key`, requireApiAuth, verifyCsrf, asyncRou
 app.post(`${BASE_PATH}/api/columns/:key/restore`, requireApiAuth, verifyCsrf, asyncRoute(async (req, res) => {
   const quote = await getOrCreateDefaultQuote();
   const columnKey = String(req.params.key || '');
-  const current = await pgPool.query(
-    `SELECT *
-     FROM cotacao_v2_columns
-     WHERE quote_id = $1
-       AND key = $2
-     LIMIT 1`,
-    [quote.id, columnKey]
-  );
-  const column = current.rows[0];
-  if (!isDistributorColumn(column)) {
-    return res.status(422).json({ ok: false, error: 'Somente distribuidoras podem ser restauradas.' });
-  }
-  const restored = await pgPool.query(
-    `UPDATE cotacao_v2_columns
-     SET options = jsonb_set(COALESCE(options, '{}'::jsonb), '{hidden}', 'false'::jsonb, true),
-         updated_at = now()
-     WHERE quote_id = $1
-       AND key = $2
-     RETURNING *`,
-    [quote.id, columnKey]
-  );
-  await logColumnAudit({
-    quoteId: quote.id,
-    columnKey,
-    action: 'restore',
-    before: column,
-    after: restored.rows[0],
-    user: req.session.user,
-    clientId: String(req.body?.clientId || '')
-  });
-  await normalizeColumnOrder(quote.id);
-  const columns = await visibleColumns(quote.id);
-  const restoredColumn = columns.find((item) => item.key === columnKey) || restored.rows[0];
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'column_restored',
-    columnKey,
-    payload: { columnKey, column: restoredColumn, columns },
-    user: req.session.user,
-    clientId: String(req.body?.clientId || '')
+  const { columns, restoredColumn, event } = await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quote.id}`]);
+    const current = await client.query(
+      `SELECT *
+       FROM cotacao_v2_columns
+       WHERE quote_id = $1
+         AND key = $2
+       LIMIT 1`,
+      [quote.id, columnKey]
+    );
+    const column = current.rows[0];
+    if (!isDistributorColumn(column)) {
+      const error = new Error('Somente distribuidoras podem ser restauradas.');
+      error.status = 422;
+      throw error;
+    }
+    const restored = await client.query(
+      `UPDATE cotacao_v2_columns
+       SET options = jsonb_set(COALESCE(options, '{}'::jsonb), '{hidden}', 'false'::jsonb, true),
+           updated_at = now()
+       WHERE quote_id = $1
+         AND key = $2
+       RETURNING *`,
+      [quote.id, columnKey]
+    );
+    await logColumnAudit({
+      quoteId: quote.id,
+      columnKey,
+      action: 'restore',
+      before: column,
+      after: restored.rows[0],
+      user: req.session.user,
+      clientId: String(req.body?.clientId || ''),
+      db: client
+    });
+    await normalizeColumnOrder(quote.id, client);
+    const columns = await visibleColumns(quote.id, client);
+    const restoredColumn = columns.find((item) => item.key === columnKey) || restored.rows[0];
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'column_restored',
+      columnKey,
+      payload: { columnKey, column: restoredColumn, columns },
+      user: req.session.user,
+      clientId: String(req.body?.clientId || ''),
+      db: client
+    });
+    return { columns, restoredColumn, event };
   });
   io.to(`quote:${quote.id}`).emit('columns:changed', { type: 'column_restored', columnKey, column: restoredColumn, columns, eventId: Number(event.id), clientId: String(req.body?.clientId || '') });
   res.json({ ok: true, column: restoredColumn, columns, eventId: Number(event.id) });
@@ -4545,27 +4605,34 @@ app.post(`${BASE_PATH}/api/columns/:key/restore`, requireApiAuth, verifyCsrf, as
 app.post(`${BASE_PATH}/api/columns/:key/width`, requireApiAuth, verifyCsrf, asyncRoute(async (req, res) => {
   const quote = await getOrCreateDefaultQuote();
   const columnKey = String(req.params.key || '');
-  const column = await findColumnByKey(quote.id, columnKey, { visibleOnly: true });
-  if (!column) {
-    return res.status(404).json({ ok: false, error: 'Coluna nao encontrada.' });
-  }
-  const width = Math.max(84, Math.min(620, Number.parseInt(req.body?.width, 10) || 160));
-  const updated = await pgPool.query(
-    `UPDATE cotacao_v2_columns
-     SET width = $3,
-         updated_at = now()
-     WHERE quote_id = $1
-       AND key = $2
-     RETURNING *`,
-    [quote.id, columnKey, width]
-  );
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'column_resized',
-    columnKey,
-    payload: { columnKey, width },
-    user: req.session.user,
-    clientId: String(req.body?.clientId || '')
+  const { updated, width, event } = await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quote.id}`]);
+    const column = await findColumnByKey(quote.id, columnKey, { visibleOnly: true }, client);
+    if (!column) {
+      const error = new Error('Coluna nao encontrada.');
+      error.status = 404;
+      throw error;
+    }
+    const width = Math.max(84, Math.min(620, Number.parseInt(req.body?.width, 10) || 160));
+    const updated = await client.query(
+      `UPDATE cotacao_v2_columns
+       SET width = $3,
+           updated_at = now()
+       WHERE quote_id = $1
+         AND key = $2
+       RETURNING *`,
+      [quote.id, columnKey, width]
+    );
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'column_resized',
+      columnKey,
+      payload: { columnKey, width },
+      user: req.session.user,
+      clientId: String(req.body?.clientId || ''),
+      db: client
+    });
+    return { updated, width, event };
   });
   io.to(`quote:${quote.id}`).emit('column:resized', { type: 'column_resized', column: updated.rows[0], columnKey, width, eventId: Number(event.id), clientId: String(req.body?.clientId || '') });
   res.json({ ok: true, column: updated.rows[0], eventId: Number(event.id) });
@@ -4583,40 +4650,45 @@ app.put(`${BASE_PATH}/api/styles`, requireApiAuth, verifyCsrf, asyncRoute(async 
   if (style.rowId && !(await activeRowExists(quote.id, style.rowId))) {
     return res.status(422).json({ ok: false, error: 'Linha invalida.' });
   }
-  const result = await pgPool.query(
-    `INSERT INTO cotacao_v2_styles (quote_id, style_key, scope, row_id, column_key, background, color, updated_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     ON CONFLICT (quote_id, style_key)
-     DO UPDATE SET background = EXCLUDED.background,
-                   color = EXCLUDED.color,
-                   updated_by = EXCLUDED.updated_by,
-                   updated_at = now()
-     RETURNING id,
-               style_key AS "styleKey",
-               scope,
-               row_id AS "rowId",
-               column_key AS "columnKey",
-               background,
-               color,
-               updated_by AS "updatedBy",
-               updated_at AS "updatedAt"`,
-    [
-      quote.id,
-      style.styleKey,
-      style.scope,
-      style.rowId,
-      style.columnKey,
-      style.background,
-      style.color,
-      req.session.user?.username || null
-    ]
-  );
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'style_updated',
-    payload: { style: result.rows[0] },
-    user: req.session.user,
-    clientId: String(req.body.clientId || '')
+  const { result, event } = await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quote.id}`]);
+    const result = await client.query(
+      `INSERT INTO cotacao_v2_styles (quote_id, style_key, scope, row_id, column_key, background, color, updated_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (quote_id, style_key)
+       DO UPDATE SET background = EXCLUDED.background,
+                     color = EXCLUDED.color,
+                     updated_by = EXCLUDED.updated_by,
+                     updated_at = now()
+       RETURNING id,
+                 style_key AS "styleKey",
+                 scope,
+                 row_id AS "rowId",
+                 column_key AS "columnKey",
+                 background,
+                 color,
+                 updated_by AS "updatedBy",
+                 updated_at AS "updatedAt"`,
+      [
+        quote.id,
+        style.styleKey,
+        style.scope,
+        style.rowId,
+        style.columnKey,
+        style.background,
+        style.color,
+        req.session.user?.username || null
+      ]
+    );
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'style_updated',
+      payload: { style: result.rows[0] },
+      user: req.session.user,
+      clientId: String(req.body.clientId || ''),
+      db: client
+    });
+    return { result, event };
   });
   io.to(`quote:${quote.id}`).emit('style:update', {
     style: result.rows[0],
@@ -4628,7 +4700,10 @@ app.put(`${BASE_PATH}/api/styles`, requireApiAuth, verifyCsrf, asyncRoute(async 
 
 app.put(`${BASE_PATH}/api/styles/batch`, requireApiAuth, verifyCsrf, asyncRoute(async (req, res) => {
   const quote = await getOrCreateDefaultQuote();
-  const rawStyles = Array.isArray(req.body.styles) ? req.body.styles.slice(0, 1000) : [];
+  const rawStyles = Array.isArray(req.body.styles) ? req.body.styles : [];
+  if (rawStyles.length > 1000) {
+    return res.status(422).json({ ok: false, error: 'Lote limitado a 1000 estilos por requisicao.' });
+  }
   const stylesByKey = new Map();
   for (const rawStyle of rawStyles) {
     const style = normalizeStylePayload(rawStyle || {});
@@ -4649,8 +4724,10 @@ app.put(`${BASE_PATH}/api/styles/batch`, requireApiAuth, verifyCsrf, asyncRoute(
 
   const client = await pgPool.connect();
   const updatedStyles = [];
+  let event;
   try {
     await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quote.id}`]);
     for (const style of styles) {
       const result = await client.query(
         `INSERT INTO cotacao_v2_styles (quote_id, style_key, scope, row_id, column_key, background, color, updated_by)
@@ -4682,6 +4759,14 @@ app.put(`${BASE_PATH}/api/styles/batch`, requireApiAuth, verifyCsrf, asyncRoute(
       );
       updatedStyles.push(result.rows[0]);
     }
+    event = await appendEvent({
+      quoteId: quote.id,
+      type: 'styles_batch_updated',
+      payload: { styles: updatedStyles },
+      user: req.session.user,
+      clientId: String(req.body.clientId || ''),
+      db: client
+    });
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -4690,13 +4775,6 @@ app.put(`${BASE_PATH}/api/styles/batch`, requireApiAuth, verifyCsrf, asyncRoute(
     client.release();
   }
 
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'styles_batch_updated',
-    payload: { styles: updatedStyles },
-    user: req.session.user,
-    clientId: String(req.body.clientId || '')
-  });
   io.to(`quote:${quote.id}`).emit('styles:update', {
     styles: updatedStyles,
     eventId: Number(event.id),
@@ -4711,16 +4789,21 @@ app.delete(`${BASE_PATH}/api/styles`, requireApiAuth, verifyCsrf, asyncRoute(asy
   if (!target) {
     return res.status(422).json({ ok: false, error: 'Alvo de estilo invalido.' });
   }
-  await pgPool.query(
-    'DELETE FROM cotacao_v2_styles WHERE quote_id = $1 AND style_key = $2',
-    [quote.id, target.styleKey]
-  );
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'style_deleted',
-    payload: { styleKey: target.styleKey },
-    user: req.session.user,
-    clientId: String(req.body.clientId || '')
+  const { event } = await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quote.id}`]);
+    await client.query(
+      'DELETE FROM cotacao_v2_styles WHERE quote_id = $1 AND style_key = $2',
+      [quote.id, target.styleKey]
+    );
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'style_deleted',
+      payload: { styleKey: target.styleKey },
+      user: req.session.user,
+      clientId: String(req.body.clientId || ''),
+      db: client
+    });
+    return { event };
   });
   io.to(`quote:${quote.id}`).emit('style:delete', {
     styleKey: target.styleKey,
@@ -4732,7 +4815,10 @@ app.delete(`${BASE_PATH}/api/styles`, requireApiAuth, verifyCsrf, asyncRoute(asy
 
 app.delete(`${BASE_PATH}/api/styles/batch`, requireApiAuth, verifyCsrf, asyncRoute(async (req, res) => {
   const quote = await getOrCreateDefaultQuote();
-  const rawTargets = Array.isArray(req.body.targets) ? req.body.targets.slice(0, 1000) : [];
+  const rawTargets = Array.isArray(req.body.targets) ? req.body.targets : [];
+  if (rawTargets.length > 1000) {
+    return res.status(422).json({ ok: false, error: 'Lote limitado a 1000 estilos por requisicao.' });
+  }
   const targetsByKey = new Map();
   for (const rawTarget of rawTargets) {
     const target = normalizeStyleTarget(rawTarget || {});
@@ -4751,16 +4837,21 @@ app.delete(`${BASE_PATH}/api/styles/batch`, requireApiAuth, verifyCsrf, asyncRou
     return res.status(422).json({ ok: false, error: 'Lote contem alvo invalido.' });
   }
   const styleKeys = targets.map((target) => target.styleKey);
-  await pgPool.query(
-    'DELETE FROM cotacao_v2_styles WHERE quote_id = $1 AND style_key = ANY($2::text[])',
-    [quote.id, styleKeys]
-  );
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'styles_batch_deleted',
-    payload: { styleKeys },
-    user: req.session.user,
-    clientId: String(req.body.clientId || '')
+  const { event } = await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quote.id}`]);
+    await client.query(
+      'DELETE FROM cotacao_v2_styles WHERE quote_id = $1 AND style_key = ANY($2::text[])',
+      [quote.id, styleKeys]
+    );
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'styles_batch_deleted',
+      payload: { styleKeys },
+      user: req.session.user,
+      clientId: String(req.body.clientId || ''),
+      db: client
+    });
+    return { event };
   });
   io.to(`quote:${quote.id}`).emit('styles:delete', {
     styleKeys,
@@ -4991,27 +5082,32 @@ app.post(`${BASE_PATH}/api/rules`, requireApiAuth, verifyCsrf, asyncRoute(async 
   if (!value) {
     return res.status(422).json({ ok: false, error: 'Informe o texto da regra.' });
   }
-  const result = await pgPool.query(
-    `INSERT INTO cotacao_v2_rules (quote_id, name, target, column_key, operator, value, background, color, show_timestamp, priority)
-     VALUES ($1, $2, 'cell', $3, $4, $5, $6, $7, $8, 100)
-     RETURNING *`,
-    [
-      quote.id,
-      `Regra ${value}`,
-      columnKey,
-      normalizeRuleOperator(req.body.operator),
-      value,
-      normalizeHexColor(req.body.background),
-      '#111827',
-      normalizeBoolean(req.body.showTimestamp)
-    ]
-  );
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'rule_created',
-    payload: { rule: result.rows[0] },
-    user: req.session.user,
-    clientId: String(req.body.clientId || '')
+  const { result, event } = await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quote.id}`]);
+    const result = await client.query(
+      `INSERT INTO cotacao_v2_rules (quote_id, name, target, column_key, operator, value, background, color, show_timestamp, priority)
+       VALUES ($1, $2, 'cell', $3, $4, $5, $6, $7, $8, 100)
+       RETURNING *`,
+      [
+        quote.id,
+        `Regra ${value}`,
+        columnKey,
+        normalizeRuleOperator(req.body.operator),
+        value,
+        normalizeHexColor(req.body.background),
+        '#111827',
+        normalizeBoolean(req.body.showTimestamp)
+      ]
+    );
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'rule_created',
+      payload: { rule: result.rows[0] },
+      user: req.session.user,
+      clientId: String(req.body.clientId || ''),
+      db: client
+    });
+    return { result, event };
   });
   io.to(`quote:${quote.id}`).emit('rules:update', { rules: [result.rows[0]], mode: 'created', eventId: Number(event.id) });
   res.json({ ok: true, rule: result.rows[0], eventId: Number(event.id) });
@@ -5028,41 +5124,48 @@ app.patch(`${BASE_PATH}/api/rules/:id`, requireApiAuth, verifyCsrf, asyncRoute(a
   if (!value) {
     return res.status(422).json({ ok: false, error: 'Informe o texto da regra.' });
   }
-  const result = await pgPool.query(
-    `UPDATE cotacao_v2_rules
-     SET name = $3,
-         target = 'cell',
-         column_key = $4,
-         operator = $5,
-         value = $6,
-         background = $7,
-         color = $8,
-         show_timestamp = $9,
-         enabled = true,
-         updated_at = now()
-     WHERE id = $1 AND quote_id = $2
-     RETURNING *`,
-    [
-      id,
-      quote.id,
-      `Regra ${value}`,
-      columnKey,
-      normalizeRuleOperator(req.body.operator),
-      value,
-      normalizeHexColor(req.body.background),
-      '#111827',
-      normalizeBoolean(req.body.showTimestamp)
-    ]
-  );
-  if (!result.rows[0]) {
-    return res.status(404).json({ ok: false, error: 'Regra nao encontrada.' });
-  }
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'rule_updated',
-    payload: { rule: result.rows[0] },
-    user: req.session.user,
-    clientId: String(req.body.clientId || '')
+  const { result, event } = await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quote.id}`]);
+    const result = await client.query(
+      `UPDATE cotacao_v2_rules
+       SET name = $3,
+           target = 'cell',
+           column_key = $4,
+           operator = $5,
+           value = $6,
+           background = $7,
+           color = $8,
+           show_timestamp = $9,
+           enabled = true,
+           updated_at = now()
+       WHERE id = $1 AND quote_id = $2
+       RETURNING *`,
+      [
+        id,
+        quote.id,
+        `Regra ${value}`,
+        columnKey,
+        normalizeRuleOperator(req.body.operator),
+        value,
+        normalizeHexColor(req.body.background),
+        '#111827',
+        normalizeBoolean(req.body.showTimestamp)
+      ]
+    );
+    if (!result.rows[0]) {
+      const error = new Error('Regra nao encontrada.');
+      error.status = 404;
+      throw error;
+    }
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'rule_updated',
+      payload: { rule: result.rows[0] },
+      user: req.session.user,
+      clientId: String(req.body.clientId || ''),
+      db: client
+    });
+    return { result, event };
   });
   io.to(`quote:${quote.id}`).emit('rules:update', { rules: [result.rows[0]], mode: 'updated', eventId: Number(event.id) });
   res.json({ ok: true, rule: result.rows[0], eventId: Number(event.id) });
@@ -5071,13 +5174,18 @@ app.patch(`${BASE_PATH}/api/rules/:id`, requireApiAuth, verifyCsrf, asyncRoute(a
 app.delete(`${BASE_PATH}/api/rules/:id`, requireApiAuth, verifyCsrf, asyncRoute(async (req, res) => {
   const quote = await getOrCreateDefaultQuote();
   const id = String(req.params.id || '');
-  await pgPool.query('DELETE FROM cotacao_v2_rules WHERE id = $1 AND quote_id = $2', [id, quote.id]);
-  const event = await appendEvent({
-    quoteId: quote.id,
-    type: 'rule_deleted',
-    payload: { id },
-    user: req.session.user,
-    clientId: String(req.body?.clientId || '')
+  const { event } = await withTransaction(pgPool, async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cotacao_v2_events:${quote.id}`]);
+    await client.query('DELETE FROM cotacao_v2_rules WHERE id = $1 AND quote_id = $2', [id, quote.id]);
+    const event = await appendEvent({
+      quoteId: quote.id,
+      type: 'rule_deleted',
+      payload: { id },
+      user: req.session.user,
+      clientId: String(req.body?.clientId || ''),
+      db: client
+    });
+    return { event };
   });
   io.to(`quote:${quote.id}`).emit('rules:update', { id, mode: 'deleted', eventId: Number(event.id) });
   res.json({ ok: true, id, eventId: Number(event.id) });
@@ -5248,50 +5356,79 @@ app.post(`${BASE_PATH}/api/backups/:name/restore`, requireApiAuth, verifyCsrf, r
 }));
 
 io.on('connection', (socket) => {
-  let authorizationCheckRunning = false;
-  const authorizationInterval = setInterval(async () => {
-    if (authorizationCheckRunning || socket.disconnected) return;
-    authorizationCheckRunning = true;
-    try {
-      const user = await authorizedCoreSessionUser(socket.user, 'cotacao');
-      if (!user) {
+  let authorizationCheck = null;
+  let authorizedUntil = 0;
+  function checkAuthorization() {
+    if (socket.disconnected) return Promise.resolve(false);
+    if (authorizationCheck) return authorizationCheck;
+    if (Date.now() < authorizedUntil) return Promise.resolve(true);
+    authorizationCheck = (async () => {
+      try {
+        const user = await authorizedSocketUser(socket);
+        if (!user || socket.disconnected) {
+          socket.disconnect(true);
+          return false;
+        }
+        socket.user = user;
+        authorizedUntil = Date.now() + 5000;
+        return true;
+      } catch {
         socket.disconnect(true);
-        return;
+        return false;
+      } finally {
+        authorizationCheck = null;
       }
-      socket.user = user;
-      socket.request.session.user = user;
-    } catch {
-      socket.disconnect(true);
-    } finally {
-      authorizationCheckRunning = false;
-    }
-  }, 60000);
+    })();
+    return authorizationCheck;
+  }
+  const authorizationInterval = setInterval(() => { void checkAuthorization(); }, 60000);
   authorizationInterval.unref();
 
-  socket.on('join', async ({ quoteId, clientId }) => {
-    if (!quoteId || !clientId) {
-      return;
+  let eventQueue = Promise.resolve();
+  function handleEvent(callback) {
+    return (payload) => {
+      eventQueue = eventQueue.then(async () => {
+        if (await checkAuthorization()) await callback(payload);
+      }).catch((error) => {
+        console.error('[cotacao] socket event error', error);
+      });
+      return eventQueue;
+    };
+  }
+
+  socket.on('join', handleEvent(async (payload) => {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return;
+    const { quoteId, clientId } = payload;
+    if (!['string', 'number'].includes(typeof quoteId) ||
+        !/^[a-zA-Z0-9_-]{1,100}$/.test(String(quoteId)) ||
+        typeof clientId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(clientId)) return;
+    if (socket.quoteId && (socket.quoteId !== String(quoteId) || socket.clientId !== clientId)) {
+      await socket.leave(`quote:${socket.quoteId}`);
+      await redis.del(`cotacao:presence:${socket.quoteId}:${socket.clientId}`);
     }
     socket.quoteId = String(quoteId);
-    socket.clientId = String(clientId);
-    socket.join(`quote:${socket.quoteId}`);
+    socket.clientId = clientId;
+    await socket.join(`quote:${socket.quoteId}`);
     await updatePresence(socket, {});
-  });
+  }));
 
-  socket.on('presence:update', async (payload = {}) => {
-    if (!socket.quoteId || !socket.clientId) {
-      return;
-    }
+  socket.on('presence:update', handleEvent(async (payload = {}) => {
+    if (!socket.quoteId || !socket.clientId || !payload || typeof payload !== 'object' || Array.isArray(payload)) return;
+    if (payload.rowId != null && !['string', 'number'].includes(typeof payload.rowId)) return;
+    if (payload.columnKey != null && typeof payload.columnKey !== 'string') return;
+    if (payload.filter != null && (typeof payload.filter !== 'object' || Array.isArray(payload.filter))) return;
     await updatePresence(socket, payload);
-  });
+  }));
 
-  socket.on('disconnect', async () => {
+  socket.on('disconnect', () => {
     clearInterval(authorizationInterval);
-    if (socket.quoteId && socket.clientId) {
-      await redis.del(`cotacao:presence:${socket.quoteId}:${socket.clientId}`);
-      const presence = await activePresence(socket.quoteId);
-      io.to(`quote:${socket.quoteId}`).emit('presence:update', presence);
-    }
+    void eventQueue.then(async () => {
+      if (socket.quoteId && socket.clientId) {
+        await redis.del(`cotacao:presence:${socket.quoteId}:${socket.clientId}`);
+        const presence = await activePresence(socket.quoteId);
+        io.to(`quote:${socket.quoteId}`).emit('presence:update', presence);
+      }
+    }).catch((error) => console.error('[cotacao] socket disconnect error', error));
   });
 });
 

@@ -1,5 +1,11 @@
 # 11 - Seguranca
 
+## XP e Cotação
+
+O monitoramento público do XP retorna apenas o estado do serviço. Estatísticas de vendas, pontuação e usuários ficam no diagnóstico protegido com autenticação da conta mestre. A auditoria local acompanha a venda, o cancelamento e a inativação na mesma transação.
+
+A [Cotação](19-cotacao-tempo-real.md) distingue a origem do login. O navegador revalida a identidade da aba e o CSRF sem renovar as credenciais do operador anterior. Rascunhos não enviados permanecem em memória na aba aberta.
+
 ## Origem das batidas de ponto
 
 O PHP registra a origem das novas batidas pessoais no core. Usa o endereço da conexão e aceita `X-Real-IP` apenas se o par imediato for o endereço resolvido de `nginx-proxy-manager-app-1`. O proxy deve sobrescrever esse cabeçalho com `$remote_addr`. Antes de mudar a rede ou o proxy, valide a resolução pelo container web e a configuração efetiva do Nginx. Não use `X-Forwarded-For` enviado pelo cliente para identificar a batida.

@@ -4,6 +4,8 @@ O atalho Ponto aparece ao lado do cartão do perfil na Home. O botão alterna en
 
 ## Calendário
 
+Na Home, o resumo mostra até quatro batidas de hoje e os totais dos períodos encerrados no dia e na semana até hoje. Clique no resumo para abrir o detalhe de hoje. Os horários usam as mesmas cores do calendário. O asterisco identifica ajuste administrativo. O horário em aberto só entra na soma após a saída.
+
 Em **Ver meu ponto**, use as setas para mudar de mês, clique no nome do mês para escolher outro do mesmo ano ou use **Hoje** para voltar ao mês atual. A seleção preserva a pessoa consultada. Bater entrada ou saída registra a data e a hora atuais do servidor, mostra o horário registrado e mantém o mês em consulta. A página `/?ponto=1` aceita `mes=AAAA-MM` e reserva `usuario` ao login mestre.
 
 No computador, cada dia mostra o total e até quatro horários. A marca verde indica entrada e a laranja indica saída. Um asterisco identifica correções. Em telas pequenas, a grade prioriza os totais. Clique no dia para ver a quantidade e todas as batidas com segundos. Cada correção traz a indicação **Corrigido pelo administrador**.
@@ -39,6 +41,8 @@ Cada pessoa consulta e bate o próprio ponto. Apenas o login mestre exato `adm` 
 As correções manuais rejeitam horários futuros, sobreposições e períodos que atravessam folgas. Quando a sequência ou o horário é recusado, o formulário reabre no mesmo dia para revisão se a pessoa e a batida ainda corresponderem à tentativa. **Cancelar** descarta a edição. A tentativa nunca é salva automaticamente. As batidas originais permanecem gravadas.
 
 ## Operação
+
+O calendário e o resumo usam `wf_ponto_days`, que lê as batidas efetivas de uma única conta e inclui as marcas vizinhas para dividir intervalos à meia-noite. Uma transação de leitura em `REPEATABLE READ` mantém estado atual, histórico, notas e folgas na mesma versão para cada página.
 
 O core PostgreSQL guarda as batidas em `core_ponto_punches`. Novas linhas têm o instante de gravação em `recorded_at` e as inclusões manuais identificam o autor em `actor_user_id`. Os registros anteriores à migração mantêm esses campos nulos. Os ajustes de horário ficam em `core_ponto_adjustments` e os eventos de marcação e remoção de folga em `core_ponto_days_off`. A view `core_ponto_effective_punches` aplica as últimas correções. A ordenação por horário efetivo e ID permite inserir batidas retroativas. O backup diário do core cobre essas tabelas.
 

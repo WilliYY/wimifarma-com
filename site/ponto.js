@@ -125,6 +125,13 @@ function restoreRejectedChange(add, retry) {
 
 if (dialog) {
     const calendar = document.querySelector('.ponto-calendar');
+    if (location.hash === '#hoje') {
+        const today = calendar.querySelector('[aria-current="date"]');
+        if (today) {
+            today.focus({preventScroll: true});
+            openDay(JSON.parse(today.dataset.day));
+        }
+    }
     calendar.addEventListener('click', (event) => {
         const day = event.target.closest('[data-day]');
         if (day) openDay(JSON.parse(day.dataset.day));

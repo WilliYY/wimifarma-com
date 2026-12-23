@@ -1,5 +1,13 @@
 # 19 - Cotacao tempo real
 
+## Sessão da planilha e atualizações
+
+A autenticação distingue o login direto da sessão iniciada pela Home. A sessão antiga sem origem identificada precisa de novo login se não houver SSO válido. A conexão em tempo real revalida sessão, acesso e identidade. Eventos inválidos e falhas de presença são tratados na conexão.
+
+A aba consulta `GET /cotacao/api/session` com o CSRF que já possui ao recuperar foco e a cada 30 segundos enquanto visível. A resposta indica o operador e a validade do CSRF. Mudança de identidade ou sessão inválida interrompe a edição e fecha o socket. Os rascunhos ficam disponíveis para copiar no aviso da aba. Não recarregue antes de preservar a digitação pendente. Uma falha transitória de rede não comprova mudança de usuário.
+
+O cookie do handshake do socket não acompanha sozinho trocas de usuário no navegador. A checagem HTTP complementa a validação no servidor. Os POSTs continuam exigindo sessão, permissão e CSRF válidos.
+
 Desde 2026-11-17, a V2 preserva o editor durante redraws e snapshots concorrentes, guarda rascunhos com falha em memoria para retry manual e confirma eventos somente pelo cursor de bootstrap/delta. Backend usa snapshots REPEATABLE READ, ordem transacional de eventos por quote e ACK completo de lotes de ate 1.000 celulas; lotes maiores sao divididos pelo navegador. Consulte a secao de preservacao de edicao em `docs/20-cotacao-v2.md`; notas anteriores de reversao otimista nao autorizam descartar rascunhos pendentes.
 
 ## O que esta parte do sistema faz

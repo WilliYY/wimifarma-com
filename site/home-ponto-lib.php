@@ -455,14 +455,42 @@ function wf_ponto_month(PDO $pdo, int $userId, ?DateTimeImmutable $now = null): 
     $monthEnd = $monthStart->modify('last day of this month');
     $windowStart = $monthStart->modify('-' . ((int) $monthStart->format('N') - 1) . ' days');
     $windowEnd = $monthEnd->modify('+' . (8 - (int) $monthEnd->format('N')) . ' days');
+    $days = wf_ponto_days($pdo, $userId, $windowStart, $windowEnd);
+    $weeks = [];
+    $monthSeconds = 0;
+    foreach (array_chunk($days, 7) as $weekDays) {
+        foreach ($weekDays as $index => $day) {
+            $inMonth = $day['date'] >= $monthStart && $day['date'] <= $monthEnd;
+            $weekDays[$index]['in_month'] = $inMonth;
+            if ($inMonth) $monthSeconds += $day['seconds'];
+        }
+        $weeks[] = ['start' => $weekDays[0]['date'], 'end' => $weekDays[6]['date'], 'seconds' => array_sum(array_column($weekDays, 'seconds')), 'days' => $weekDays];
+    }
+    return ['month_start' => $monthStart, 'month_end' => $monthEnd, 'month_seconds' => $monthSeconds, 'weeks' => $weeks];
+}
+
+function wf_ponto_today(PDO $pdo, int $userId, DateTimeImmutable $now): array
+{
+    $today = $now->setTimezone(new DateTimeZone('America/Sao_Paulo'))->setTime(0, 0);
+    $monday = $today->modify('-' . ((int) $today->format('N') - 1) . ' days');
+    $days = wf_ponto_days($pdo, $userId, $monday, $today->modify('+1 day'));
+    return $days[$today->format('Y-m-d')] + ['week_seconds' => array_sum(array_column($days, 'seconds'))];
+}
+
+function wf_ponto_days(PDO $pdo, int $userId, DateTimeImmutable $windowStart, DateTimeImmutable $windowEnd): array
+{
+    $timezone = new DateTimeZone('America/Sao_Paulo');
     // Include the nearest mark on each side to close intervals crossing the window.
-    $statement = $pdo->prepare('SELECT id, is_open, punched_at, adjusted, origin_ip, origin_device, manual
-        FROM core_ponto_effective_punches WHERE user_id = :user_id
-        AND (punched_at >= :window_start OR id = (SELECT id FROM core_ponto_effective_punches WHERE user_id = :previous_user AND punched_at < :previous_start ORDER BY punched_at DESC, id DESC LIMIT 1))
-        AND (punched_at < :window_end OR id = (SELECT id FROM core_ponto_effective_punches WHERE user_id = :next_user AND punched_at >= :next_end ORDER BY punched_at, id LIMIT 1))
+    $statement = $pdo->prepare('WITH marks AS MATERIALIZED (
+            SELECT id, is_open, punched_at, adjusted, origin_ip, origin_device, manual
+            FROM core_ponto_effective_punches WHERE user_id = :user_id
+        )
+        SELECT * FROM marks WHERE punched_at >= :window_start AND punched_at < :window_end
+        UNION ALL (SELECT * FROM marks WHERE punched_at < :previous_start ORDER BY punched_at DESC, id DESC LIMIT 1)
+        UNION ALL (SELECT * FROM marks WHERE punched_at >= :next_end ORDER BY punched_at, id LIMIT 1)
         ORDER BY punched_at, id');
     $statement->execute([
-        'user_id' => $userId, 'previous_user' => $userId, 'next_user' => $userId,
+        'user_id' => $userId,
         'window_start' => $windowStart->format(DateTimeInterface::ATOM),
         'window_end' => $windowEnd->format(DateTimeInterface::ATOM),
         'previous_start' => $windowStart->format(DateTimeInterface::ATOM),
@@ -470,7 +498,7 @@ function wf_ponto_month(PDO $pdo, int $userId, ?DateTimeImmutable $now = null): 
     ]);
     $days = [];
     for ($date = $windowStart; $date < $windowEnd; $date = $date->modify('+1 day')) {
-        $days[$date->format('Y-m-d')] = ['date' => $date, 'marks' => [], 'seconds' => 0, 'day_off' => false, 'in_month' => $date >= $monthStart && $date <= $monthEnd];
+        $days[$date->format('Y-m-d')] = ['date' => $date, 'marks' => [], 'seconds' => 0, 'day_off' => false];
     }
     $notes = wf_ponto_notes($pdo, $userId, $windowStart->format('Y-m-d'), $windowEnd->format('Y-m-d'));
     foreach ($notes as $date => $note) {
@@ -517,17 +545,5 @@ function wf_ponto_month(PDO $pdo, int $userId, ?DateTimeImmutable $now = null): 
     foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $days[$row['day']]['day_off'] = in_array($row['day_off'], [true, 1, '1', 't'], true);
     }
-    $weeks = [];
-    $monthSeconds = 0;
-    foreach (array_chunk(array_values($days), 7) as $weekDays) {
-        $seconds = 0;
-        foreach ($weekDays as $day) {
-            $seconds += $day['seconds'];
-            if ($day['in_month']) {
-                $monthSeconds += $day['seconds'];
-            }
-        }
-        $weeks[] = ['start' => $weekDays[0]['date'], 'end' => $weekDays[6]['date'], 'seconds' => $seconds, 'days' => $weekDays];
-    }
-    return ['month_start' => $monthStart, 'month_end' => $monthEnd, 'month_seconds' => $monthSeconds, 'weeks' => $weeks];
+    return $days;
 }

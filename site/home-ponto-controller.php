@@ -206,18 +206,21 @@ function wf_home_ponto_context(array $identity, string $userLabel, bool $showPag
     $month = null;
     if ($db !== null) {
         try {
+            $db->beginTransaction();
+            $db->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
             if ($selectedUserId === $userId) {
                 $status = wf_ponto_status($db, $userId);
                 if (!$showPage) {
-                    $today = new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo'));
-                    $day = $today->format('Y-m-d');
-                    $status['note'] = wf_ponto_notes($db, $userId, $day, $today->modify('+1 day')->format('Y-m-d'))[$day]['note'] ?? '';
+                    $status['today'] = wf_ponto_today($db, $userId, new DateTimeImmutable());
+                    $status['note'] = $status['today']['note'] ?? '';
                 }
             }
             if ($showPage) {
                 $month = wf_ponto_month($db, $selectedUserId, $reference);
             }
+            $db->commit();
         } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
             error_log('Wimifarma Ponto: falha ao consultar (' . $error->getCode() . ').');
         }
     }

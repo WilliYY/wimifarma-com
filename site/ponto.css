@@ -77,6 +77,22 @@
 .wf-ponto-shortcut .wf-ponto-state { grid-row: 2; }
 .wf-ponto-source, .wf-ponto-today-note { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .wf-ponto-source { color: var(--muted); font-size: .86rem; }
+.wf-ponto-trace, .wf-ponto-recent { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; }
+.wf-ponto-trace {
+    grid-column: 1 / -1;
+    padding-top: 8px;
+    border-top: 1px solid #cde1fa;
+    text-decoration: none;
+    color: #435976;
+    font-size: .88rem;
+    font-variant-numeric: tabular-nums;
+}
+.wf-ponto-trace:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.wf-ponto-trace strong { color: var(--deep); font-size: 1rem; }
+.wf-ponto-recent { margin-right: auto; gap: 5px; }
+.wf-ponto-recent :is(.is-in,.is-out) { padding: 2px 6px; font-weight: 650; border-radius: 6px; }
+.wf-ponto-recent .is-in { background: #d9f6eb; color: #056647; }
+.wf-ponto-recent .is-out { background: #ffedda; color: #8e4107; }
 .wf-ponto-today-note { color: #604010; border-radius: 8px; padding: 8px 12px; background: #fff2cb; white-space: pre-wrap; }
 .wf-ponto-today-note strong { margin-right: 6px; }
 .wf-ponto-shortcut:has(.ponto-undo) .wf-ponto-form { padding-right: 52px; }

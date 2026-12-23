@@ -219,6 +219,9 @@
   }
 
   async function api(path, options = {}) {
+    if (state.sessionInvalid) {
+      throw new Error('A sessao mudou. Copie os rascunhos e entre novamente pela Home.');
+    }
     const headers = {
       Accept: 'application/json',
       ...(options.headers || {})
@@ -2086,8 +2089,93 @@
     return true;
   }
 
+  function invalidateTabSession() {
+    if (state.sessionInvalid) return;
+    state.sessionInvalid = true;
+    const editing = state.editing;
+    if (editing?.input) {
+      clearEditAutosaveTimer(editing);
+      if (hasDirtyActiveEdit(editing)) {
+        rememberUnsavedDraft(editing.rowId, editing.columnKey, editing.input.value, editing.originalValue);
+      }
+      editing.input.readOnly = true;
+    }
+    for (const timer of ['heartbeatTimer', 'refreshTimer', 'sessionCheckTimer']) {
+      if (state[timer]) window.clearInterval(state[timer]);
+      state[timer] = null;
+    }
+    state.socket?.removeAllListeners();
+    state.socket?.disconnect();
+    state.socket = null;
+    updateDraftRecoveryPanel();
+    const dialog = document.createElement('dialog');
+    const message = document.createElement('p');
+    message.textContent = 'A sessao mudou ou expirou. Esta aba parou de editar. Copie os rascunhos abaixo antes de entrar novamente pela Home.';
+    dialog.appendChild(message);
+    let recovery = document.getElementById('draftRecoveryPanel');
+    if (!recovery) {
+      recovery = document.createElement('details');
+      recovery.id = 'draftRecoveryPanel';
+      recovery.open = true;
+      const summary = document.createElement('summary');
+      summary.textContent = 'Rascunhos nao salvos. Selecione o texto para recuperar.';
+      recovery.appendChild(summary);
+    }
+    dialog.appendChild(recovery);
+    const link = document.createElement('a');
+    link.href = '/';
+    link.textContent = 'Ir para a Home';
+    dialog.appendChild(link);
+    dialog.addEventListener('cancel', (event) => event.preventDefault());
+    document.body.appendChild(dialog);
+    updateDraftRecoveryPanel();
+    dialog.showModal();
+    status('Sessao alterada. Rascunhos preservados nesta aba.', 'error');
+  }
+
+  async function checkTabSession() {
+    if (state.sessionInvalid) return false;
+    if (state.sessionCheckInFlight) return state.sessionCheckInFlight;
+    state.sessionCheckInFlight = (async () => {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 5000);
+      try {
+        const response = await fetch(`${basePath}/api/session`, {
+          cache: 'no-store', credentials: 'same-origin', signal: controller.signal,
+          headers: { Accept: 'application/json', 'X-CSRF-Token': csrf }
+        });
+        if (response.status === 401 || response.status === 403) {
+          invalidateTabSession();
+          return false;
+        }
+        if (!response.ok) return false;
+        const data = await response.json();
+        if (!data.ok || Number(data.userId) !== Number(config.user?.id) || data.csrfValid !== true) {
+          invalidateTabSession();
+          return false;
+        }
+        return true;
+      } catch {
+        return false;
+      } finally {
+        window.clearTimeout(timeout);
+        state.sessionCheckInFlight = null;
+      }
+    })();
+    return state.sessionCheckInFlight;
+  }
+
   function socketConnect() {
-    if (state.socket || !window.io || !state.quote?.id) return;
+    if (state.sessionInvalid || state.socket || !window.io || !state.quote?.id) return;
+    if (!state.sessionCheckTimer) {
+      state.sessionCheckTimer = window.setInterval(() => {
+        if (document.visibilityState === 'visible') void checkTabSession();
+      }, 30000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') void checkTabSession();
+      });
+      window.addEventListener('focus', () => { void checkTabSession(); });
+    }
     const socket = window.io({ path: `${basePath}/socket.io` });
     state.socket = socket;
     socket.on('connect', () => {
@@ -2114,6 +2202,7 @@
     });
     socket.on('connect_error', () => {
       status('Reconectando...', 'busy');
+      void checkTabSession();
     });
     socket.on('presence:update', (presence) => {
       state.presence = Array.isArray(presence) ? presence : [];
@@ -3174,22 +3263,36 @@
     const before = options.history === false ? [] : historyStylesForTargets(styles);
     state.pendingBatchSaves += 1;
     updatePendingSaveStatus();
+    const savedStyles = [];
     try {
-      const data = await api('/api/styles/batch', {
-        method: 'PUT',
-        body: JSON.stringify({ styles, clientId })
-      });
-      applyRemoteStylesUpdated(data.styles || []);
-      rememberEventId(data.eventId);
-      if (options.history !== false) {
-        const action = styleHistoryAction(before, data.styles || []);
-        if (action) pushHistory(action);
+      for (let offset = 0; offset < styles.length; offset += 1000) {
+        const chunk = styles.slice(offset, offset + 1000);
+        const data = await api('/api/styles/batch', {
+          method: 'PUT',
+          body: JSON.stringify({ styles: chunk, clientId })
+        });
+        const acknowledged = new Map((Array.isArray(data.styles) ? data.styles : []).map((style) => [style.styleKey, style]));
+        if (!Array.isArray(data.styles) || data.styles.length !== chunk.length || acknowledged.size !== chunk.length
+          || chunk.some((style) => {
+            const saved = acknowledged.get(style.styleKey);
+            return !saved || saved.background !== style.background || saved.color !== style.color;
+          })) {
+          throw new Error('Confirmacao incompleta do lote de cores.');
+        }
+        applyRemoteStylesUpdated(data.styles);
+        rememberEventId(data.eventId);
+        savedStyles.push(...data.styles);
       }
-      return data.styles || [];
+      return savedStyles;
     } catch (error) {
       status(error.message || 'Erro ao salvar cores', 'error');
       throw error;
     } finally {
+      if (options.history !== false && savedStyles.length) {
+        const savedKeys = new Set(savedStyles.map((style) => style.styleKey));
+        const action = styleHistoryAction(before.filter((style) => savedKeys.has(style.styleKey)), savedStyles);
+        if (action) pushHistory(action);
+      }
       state.pendingBatchSaves = Math.max(0, state.pendingBatchSaves - 1);
       updatePendingSaveStatus();
     }
@@ -3216,23 +3319,33 @@
     const before = options.history === false ? [] : historyStylesForTargets(normalizedTargets);
     state.pendingBatchSaves += 1;
     updatePendingSaveStatus();
+    const deletedStyleKeys = [];
     try {
-      const data = await api('/api/styles/batch', {
-        method: 'DELETE',
-        body: JSON.stringify({ targets: normalizedTargets, clientId })
-      });
-      applyRemoteStylesDeleted(data.styleKeys || []);
-      rememberEventId(data.eventId);
-      if (options.history !== false) {
-        const deletedKeys = new Set(data.styleKeys || []);
-        const action = styleHistoryAction(before.filter((style) => deletedKeys.has(style.styleKey)), []);
-        if (action) pushHistory(action);
+      for (let offset = 0; offset < normalizedTargets.length; offset += 1000) {
+        const chunk = normalizedTargets.slice(offset, offset + 1000);
+        const data = await api('/api/styles/batch', {
+          method: 'DELETE',
+          body: JSON.stringify({ targets: chunk, clientId })
+        });
+        const acknowledged = new Set(Array.isArray(data.styleKeys) ? data.styleKeys : []);
+        if (!Array.isArray(data.styleKeys) || data.styleKeys.length !== chunk.length || acknowledged.size !== chunk.length
+          || chunk.some((target) => !acknowledged.has(target.styleKey))) {
+          throw new Error('Confirmacao incompleta da remocao de cores.');
+        }
+        applyRemoteStylesDeleted(data.styleKeys);
+        rememberEventId(data.eventId);
+        deletedStyleKeys.push(...data.styleKeys);
       }
-      return data.styleKeys || [];
+      return deletedStyleKeys;
     } catch (error) {
       status(error.message || 'Erro ao apagar cores', 'error');
       throw error;
     } finally {
+      if (options.history !== false && deletedStyleKeys.length) {
+        const deletedKeys = new Set(deletedStyleKeys);
+        const action = styleHistoryAction(before.filter((style) => deletedKeys.has(style.styleKey)), []);
+        if (action) pushHistory(action);
+      }
       state.pendingBatchSaves = Math.max(0, state.pendingBatchSaves - 1);
       updatePendingSaveStatus();
     }

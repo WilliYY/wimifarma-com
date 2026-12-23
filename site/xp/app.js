@@ -123,7 +123,7 @@
             var label = level.querySelector('.xp-level-node strong');
             var artRect = art ? art.getBoundingClientRect() : level.getBoundingClientRect();
             var labelRect = label ? label.getBoundingClientRect() : artRect;
-            var isTop = level.offsetTop < ((level.parentElement ? level.parentElement.clientHeight : 0) / 2);
+            var isTop = level.matches(':nth-child(odd)');
 
             return {
                 x: artRect.left + (artRect.width / 2),
@@ -135,7 +135,12 @@
 
         function updateTrackPaths() {
             scheduled = false;
-
+            var positions = [];
+            var anchors = new Map();
+            function anchor(level) {
+                if (!anchors.has(level)) anchors.set(level, pathAnchor(level));
+                return anchors.get(level);
+            }
             Array.prototype.forEach.call(track.querySelectorAll('.xp-path'), function (path) {
                 var level = path.closest('[data-xp-level]');
                 var previousLevel = level ? level.previousElementSibling : null;
@@ -145,17 +150,21 @@
                 }
 
                 var levelRect = level.getBoundingClientRect();
-                var start = pathAnchor(previousLevel);
-                var end = pathAnchor(level);
+                var start = anchor(previousLevel);
+                var end = anchor(level);
                 var deltaX = end.x - start.x;
                 var deltaY = end.y - start.y;
                 var width = Math.max(1, Math.sqrt((deltaX * deltaX) + (deltaY * deltaY)));
                 var angle = Math.atan2(deltaY, deltaX) * (180 / Math.PI);
 
-                path.style.setProperty('--xp-path-left', Math.round(start.x - levelRect.left) + 'px');
-                path.style.setProperty('--xp-path-top', Math.round(start.y - levelRect.top) + 'px');
-                path.style.setProperty('--xp-path-width', Math.round(width) + 'px');
-                path.style.setProperty('--xp-path-angle', angle.toFixed(2) + 'deg');
+                positions.push({ path: path, x: start.x - levelRect.left, y: start.y - levelRect.top, width: width, angle: angle });
+            });
+            positions.forEach(function (position) {
+                var path = position.path;
+                path.style.setProperty('--xp-path-left', Math.round(position.x) + 'px');
+                path.style.setProperty('--xp-path-top', Math.round(position.y) + 'px');
+                path.style.setProperty('--xp-path-width', Math.round(position.width) + 'px');
+                path.style.setProperty('--xp-path-angle', position.angle.toFixed(2) + 'deg');
                 path.classList.add('is-positioned');
             });
         }
@@ -170,8 +179,7 @@
         }
 
         scheduleTrackPaths();
-        window.setTimeout(scheduleTrackPaths, 120);
-        window.setTimeout(scheduleTrackPaths, 420);
+        if (document.fonts) document.fonts.ready.then(scheduleTrackPaths);
         window.addEventListener('resize', scheduleTrackPaths);
 
         if (window.ResizeObserver) {
@@ -188,8 +196,10 @@
 
     function initTrackFocus() {
         var track = document.querySelector('[data-xp-track]');
-        var cards = Array.prototype.slice.call(document.querySelectorAll('[data-xp-employee-card]'));
+        if (!track) return;
         var summary = document.querySelector('[data-xp-player-summary]');
+        var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+        var selected = null;
 
         initTrackDrag(track);
         initTrackPaths(track);
@@ -198,41 +208,22 @@
             document.querySelectorAll('.xp-level.is-highlighted').forEach(function (node) {
                 node.classList.remove('is-highlighted');
             });
-            cards.forEach(function (card) {
-                card.classList.remove('is-focused');
+            document.querySelectorAll('.xp-game-player[aria-pressed="true"]').forEach(function (button) {
+                button.setAttribute('aria-pressed', 'false');
             });
         }
 
-        function focusEmployee(employeeId) {
-            var card = document.querySelector('[data-xp-employee-card="' + employeeId + '"]');
-            var player = document.querySelector('[data-xp-focus-employee="' + employeeId + '"]');
-            var levelNode = player ? player.closest('[data-xp-level]') : null;
-
-            if (!card && !levelNode) {
-                return;
-            }
-
-            if (card && !levelNode) {
-                var level = card.getAttribute('data-xp-employee-level');
-                levelNode = document.querySelector('[data-xp-level="' + level + '"]');
-            }
-
+        function focusEmployee(button) {
+            var employeeId = button.dataset.xpFocusEmployee;
+            var levelNode = track.querySelector('[data-xp-level="' + button.dataset.xpLevelNumber + '"]');
+            var entry = document.querySelector('.xp-game-player[data-xp-focus-employee="' + employeeId + '"]');
             clearFocus();
-
-            if (card) {
-                card.classList.add('is-focused');
-            }
-
+            selected = button;
+            if (entry) entry.setAttribute('aria-pressed', 'true');
             if (levelNode) {
                 levelNode.classList.add('is-highlighted');
-                if (track) {
-                    var left = levelNode.offsetLeft - Math.max(16, (track.clientWidth - levelNode.clientWidth) / 2);
-                    track.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
-                }
-            }
-
-            if (card && card.offsetParent !== null) {
-                card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                var left = levelNode.offsetLeft - Math.max(16, (track.clientWidth - levelNode.clientWidth) / 2);
+                track.scrollTo({ left: Math.max(0, left), behavior: motion.matches ? 'instant' : 'smooth' });
             }
         }
 
@@ -273,35 +264,24 @@
             summary.hidden = false;
         }
 
-        cards.forEach(function (card) {
-            card.addEventListener('click', function (event) {
-                if (event.target.closest('form') || event.target.closest('details') || event.target.closest('button')) {
-                    return;
-                }
-                focusEmployee(card.getAttribute('data-xp-employee-card'));
-            });
-        });
-
         document.querySelectorAll('[data-xp-focus-employee]').forEach(function (button) {
             button.addEventListener('click', function () {
-                focusEmployee(button.getAttribute('data-xp-focus-employee'));
+                focusEmployee(button);
                 showPlayerSummary(button);
             });
         });
 
-        document.querySelectorAll('[data-xp-player-summary-close]').forEach(function (button) {
-            button.addEventListener('click', function () {
-                if (summary) {
-                    summary.hidden = true;
-                }
-            });
-        });
-
-        if (cards.length > 0) {
-            window.setTimeout(function () {
-                focusEmployee(cards[0].getAttribute('data-xp-employee-card'));
-            }, 220);
+        function closeSummary() {
+            if (!summary || summary.hidden) return;
+            summary.hidden = true;
+            clearFocus();
+            if (selected) selected.focus({preventScroll:true});
+            selected = null;
         }
+        if (summary) summary.querySelector('[data-xp-player-summary-close]').addEventListener('click', closeSummary);
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') closeSummary();
+        });
 
         document.querySelectorAll('[data-xp-track-step]').forEach(function (button) {
             button.addEventListener('click', function () {
@@ -311,7 +291,7 @@
 
                 var direction = Number(button.getAttribute('data-xp-track-step') || '1');
                 var distance = Math.max(260, track.clientWidth * 0.72);
-                track.scrollBy({ left: distance * direction, behavior: 'smooth' });
+                track.scrollBy({ left: distance * direction, behavior: motion.matches ? 'instant' : 'smooth' });
             });
         });
     }
@@ -325,14 +305,7 @@
             return;
         }
 
-        var resetToTop = function () {
-            window.scrollTo(0, 0);
-        };
-
-        resetToTop();
-        window.setTimeout(resetToTop, 60);
-        window.setTimeout(resetToTop, 240);
-        window.addEventListener('pageshow', resetToTop);
+        window.scrollTo(0, 0);
     }
 
     if (document.readyState === 'loading') {

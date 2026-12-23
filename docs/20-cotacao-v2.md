@@ -1,5 +1,13 @@
 # 20 - Cotacao V2
 
+## Integridade da edição
+
+Colunas, regras, estilos e a criação interna de distribuidoras usam o mesmo bloqueio transacional de eventos por cotação. Mudança, auditoria aplicável e evento usam o mesmo cliente PostgreSQL até o commit. A emissão em tempo real ocorre depois da confirmação.
+
+As duas operações em `/api/styles/batch` recusam mais de 1.000 alvos antes de gravar. O navegador divide seleções grandes em lotes sequenciais e verifica cada confirmação. Cada lote é uma transação separada. Se houver erro posterior, os lotes já confirmados permanecem aplicados. Confira a planilha antes de repetir a seleção.
+
+Antes de atualizar o serviço, confirme a pausa da equipe e o salvamento da planilha. Valide sessão, carregamento, estilos, regras e colunas em ambiente isolado. Após publicar, verifique o serviço, a versão do JavaScript servido e a preservação dos dados existentes.
+
 ## Preservacao de edicao e sincronizacao - 2026-11-17
 
 - Redesenhos da tabela/linha sao adiados enquanto existe um editor ativo. Eventos estruturais, regras e a resposta que remove a cor de PRODUTO nao podem desconectar o textarea nem tirar foco/cursor no meio da digitacao. Ao encerrar a edicao, a atualizacao adiada e aplicada.

@@ -1,5 +1,11 @@
 # 16 - Testes
 
+## Home, XP e Cotação
+
+- Rode `scripts/test-ponto.php` com PostgreSQL descartável conforme [Ponto](40-ponto.md). Valide o atalho do dia, intervalo, virada da semana e observações.
+- Rode `node --test scripts/test-xp-writes.cjs scripts/test-cotacao-session-socket.cjs scripts/test-cotacao-tab-session.cjs` na raiz e os testes de autenticação dos módulos. Em `apps/xp`, rode `npm run check` e a suíte de metadados das imagens.
+- Em `apps/cotacao`, execute `npm run test:runtime`, `npm run test:frontend`, `npm run test:falteiro`, `npm run test:encomendas`, `npm run check` e `npm run typecheck`. Confira rollback de alterações de colunas, estilos e regras, divisão de lotes e captura dos rascunhos na troca de operador.
+
 ## Verificações no GitHub Actions
 
 O workflow `.github/workflows/verify.yml` instala dependências pelo lockfile e roda os checks, builds e testes existentes dos 17 módulos em Node 22. A Cotação inclui as suítes de frontend, runtime, Falteiro e Encomendas. Um job separado valida autenticação, retirada do Calendário e o backup com bancos simulados. Avisos de dependências de produção elevados ou críticos falham no job do módulo.

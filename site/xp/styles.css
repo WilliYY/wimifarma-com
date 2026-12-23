@@ -32,8 +32,12 @@ select {
 }
 
 .xp-app-body.is-trail-view {
-    min-height: 100vh;
-    overflow: hidden;
+    display: grid;
+    grid-template-rows: auto minmax(520px, 1fr);
+    height: 100vh;
+    height: 100dvh;
+    background: #0c243c;
+    overflow: auto;
 }
 
 .xp-topbar {
@@ -44,10 +48,9 @@ select {
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 16px;
-    padding: 16px min(28px, 4vw);
+    padding: 10px min(28px, 4vw);
     border-bottom: 1px solid rgba(255, 255, 255, 0.18);
-    background: rgba(10, 28, 40, 0.82);
-    backdrop-filter: blur(12px);
+    background: #0b243d;
 }
 
 .xp-brand {
@@ -61,6 +64,7 @@ select {
 .xp-brand img {
     width: 168px;
     height: auto;
+    filter: brightness(0) invert(1);
 }
 
 .xp-brand strong {
@@ -180,7 +184,9 @@ select {
 
 .xp-page.is-trail-view {
     width: min(1680px, calc(100% - 28px));
-    height: calc(100vh - 73px);
+    min-width: 0;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
     display: grid;
     padding: 12px 0;
 }
@@ -455,7 +461,7 @@ select {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     gap: 10px;
-    padding: clamp(14px, 2vw, 22px);
+    padding: clamp(12px, 1.5vw, 22px);
     border-color: rgba(255, 226, 122, 0.5);
     border-radius: 10px;
     box-shadow:
@@ -474,15 +480,16 @@ select {
 }
 
 .xp-world-score {
-    justify-self: end;
-    min-width: min(100%, 300px);
+    justify-self: start;
+    min-width: 0;
+    max-width: 100%;
     display: grid;
     gap: 3px;
     border: 1px solid rgba(255, 255, 255, 0.24);
     border-radius: 8px;
     padding: 12px 14px;
     color: #ffffff;
-    background: rgba(2, 23, 33, 0.68);
+    background: #0b2e4bea;
     box-shadow: 0 14px 28px rgba(0, 0, 0, 0.18);
 }
 
@@ -498,7 +505,7 @@ select {
     border-radius: 10px;
     padding: 13px 14px;
     color: #ffffff;
-    background: rgba(2, 23, 33, 0.84);
+    background: #0b243df7;
     box-shadow: 0 18px 34px rgba(0, 0, 0, 0.25);
 }
 
@@ -510,8 +517,8 @@ select {
     position: absolute;
     right: 8px;
     top: 8px;
-    width: 28px;
-    height: 28px;
+    width: 36px;
+    height: 36px;
     border: 1px solid rgba(255, 255, 255, 0.28);
     border-radius: 50%;
     color: #ffffff;
@@ -678,7 +685,7 @@ select {
 }
 
 .xp-page.is-trail-view .xp-track {
-    grid-auto-columns: clamp(82px, 5.55vw, 106px);
+    grid-auto-columns: clamp(94px, 6.4vw, 122px);
     min-height: 100%;
     gap: clamp(8px, 0.95vw, 16px);
 }
@@ -692,7 +699,8 @@ select {
 }
 
 .xp-page.is-trail-view .xp-level {
-    min-height: clamp(300px, 49vh, 430px);
+    min-height: clamp(280px, 46vh, 425px);
+    max-height: 100%;
 }
 
 .xp-level:nth-child(odd) {
@@ -862,18 +870,22 @@ select {
     box-shadow: 0 0 0 3px rgba(255, 226, 122, 0.22), 0 8px 14px rgba(0, 0, 0, 0.3);
 }
 
-.xp-node-player::after {
+.xp-node-player::after,
+.xp-game-avatar::after {
     content: "";
     position: absolute;
-    inset: -9px;
+    inset: -3px;
     z-index: 3;
-    background: url("/xp/assets/moldura-funcionarios-transparente.png?v=20260523a") center / contain no-repeat;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #2364a5, 0 3px 6px #071b344d;
     pointer-events: none;
 }
 
-.xp-node-player.is-adm::after {
-    inset: -11px;
-    background-image: url("/xp/assets/moldura-adm-transparente.png?v=20260523a");
+.xp-node-player.is-adm::after,
+.xp-game-player.is-adm .xp-game-avatar::after {
+    border-color: #ffdd71;
+    box-shadow: 0 0 0 1px #855222, 0 3px 6px #071b344d;
 }
 
 .xp-node-player img,
@@ -919,26 +931,28 @@ select {
     position: relative;
     z-index: 4;
     display: flex;
-    gap: 8px;
+    gap: 12px;
     overflow-x: auto;
     overflow-y: hidden;
-    padding-bottom: 2px;
+    padding: 4px 2px;
     scroll-behavior: smooth;
     scrollbar-width: thin;
 }
 
 .xp-game-player {
-    flex: 0 0 clamp(190px, 20vw, 260px);
+    flex: 1 0 clamp(205px, 20vw, 265px);
+    max-width: 365px;
     min-width: 0;
     display: grid;
     grid-template-columns: 38px minmax(0, 1fr);
     align-items: center;
-    gap: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 10px;
-    padding: 7px 9px;
+    gap: 15px;
+    text-align: left;
+    border: 1px solid #c5e9ff80;
+    border-radius: 14px;
+    padding: 12px 16px;
     color: #ffffff;
-    background: rgba(2, 23, 33, 0.7);
+    background: #0b2a46f5;
     box-shadow: 0 12px 26px rgba(0, 0, 0, 0.2);
     cursor: pointer;
 }
@@ -963,20 +977,6 @@ select {
     border-radius: 50%;
     background: transparent;
     isolation: isolate;
-}
-
-.xp-game-avatar::after {
-    content: "";
-    position: absolute;
-    inset: -11px;
-    z-index: 3;
-    background: url("/xp/assets/moldura-funcionarios-transparente.png?v=20260523a") center / contain no-repeat;
-    pointer-events: none;
-}
-
-.xp-game-player.is-adm .xp-game-avatar::after {
-    inset: -12px;
-    background-image: url("/xp/assets/moldura-adm-transparente.png?v=20260523a");
 }
 
 .xp-game-avatar img,
@@ -1018,14 +1018,25 @@ select {
 }
 
 .xp-game-info strong {
-    font-size: 0.84rem;
-    line-height: 1;
+    font-size: 1rem;
+    line-height: 1.25;
+}
+.xp-game-info strong span { color: #ffe785; margin-right: 5px; }
+.xp-game-player:is(:hover, [aria-pressed="true"]) { border-color: #ffe77e; box-shadow: inset 0 0 0 1px #ffe77e; }
+.xp-world button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+.xp-world-score strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xp-world-controls button:disabled { opacity: .55; cursor: default; }
+@media (prefers-reduced-motion: no-preference) {
+    .xp-player-summary:not([hidden]) { animation: xp-reveal .18s ease-out; }
+    .xp-game-player { transition: transform .18s ease; }
+    .xp-game-player:hover { transform: translateY(-2px); }
+    @keyframes xp-reveal { from { opacity: 0; transform: translateY(-5px); } }
 }
 
 .xp-game-info small {
     color: #d5f8ff;
-    font-size: 0.7rem;
-    font-weight: 800;
+    font-size: 0.82rem;
+    font-weight: 650;
 }
 
 .xp-game-info em {
@@ -1674,15 +1685,14 @@ select {
 }
 
 @media (max-width: 980px) {
-    .xp-app-body.is-trail-view {
-        overflow: auto;
-    }
-
     .xp-topbar {
-        grid-template-columns: 1fr;
+        grid-template-columns: 1fr auto;
+        gap: 6px;
     }
 
     .xp-section-tabs {
+        grid-column: 1 / -1;
+        grid-row: 2;
         justify-self: stretch;
         justify-content: center;
         overflow-x: auto;
@@ -1693,23 +1703,13 @@ select {
         justify-content: center;
     }
 
-    .xp-page.is-trail-view {
-        height: auto;
-        min-height: calc(100vh - 134px);
-    }
-
     .xp-world-hud {
         grid-template-columns: 1fr auto;
     }
 
     .xp-world-score {
-        grid-column: 1 / -1;
         justify-self: stretch;
-        min-width: 0;
-    }
-
-    .xp-game-roster {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        padding: 8px 10px;
     }
 
     .xp-hero,
@@ -1752,18 +1752,13 @@ select {
 
     .xp-page.is-trail-view {
         width: min(100% - 14px, 1380px);
-        min-height: calc(100vh - 132px);
         padding: 8px 0;
     }
 
-    .xp-world-hud,
-    .xp-game-roster {
-        grid-template-columns: 1fr;
-    }
-
-    .xp-world-controls {
-        justify-self: start;
-    }
+    .xp-world-hud { gap: 6px; align-items: center; }
+    .xp-world-controls { gap: 4px; }
+    .xp-world-controls button { width: 38px; height: 40px; }
+    .xp-game-player { flex-basis: min(80%, 265px); }
 
     .xp-summary-grid,
     .xp-employee-grid {

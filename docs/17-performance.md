@@ -1,5 +1,9 @@
 # 17 - Performance
 
+Na Home autenticada, as dimensões das figuras são medidas ao carregar e ao redimensionar. O movimento usa `transform`, com pausa da animação e do vídeo fora da aba ou com movimento reduzido. O perfil evita redesenhar dados iguais e suspende consultas com a aba oculta. A moldura do cartão XP usa CSS.
+
+Na trilha XP, a medição dos níveis antecede as escritas de posição. As molduras pequenas são CSS. A visualização não carrega o histórico administrativo. A preparação do perfil ADM ocorre na inicialização quando necessária, sem atualizar o cadastro a cada consulta.
+
 ## O que esta parte do sistema faz
 
 Documenta riscos e observacoes de performance, principalmente na migracao do WordPress e modulos internos para Docker/VPS.

@@ -143,6 +143,11 @@ try {
     $seed(5, true, '2020-08-02 08:00:00');
     $month = wf_ponto_month($pdo, 5, $at('2020-07-15'));
     $assert($month['weeks'][0]['seconds'] === 42 * 3600, 'Semana completa soma 42h, sem atribuir jornada a pessoa');
+    $quick = wf_ponto_today($pdo, 5, $at('2020-07-03 18:00:00'));
+    $assert($quick['seconds'] === 30240 && count($quick['marks']) === 4 && $quick['week_seconds'] === 42 * 3600, 'Atalho semanal atravessa a virada de mês, sem somar o almoço');
+    $quick = wf_ponto_today($pdo, 5, $at('2020-08-02 09:00:00'));
+    $assert($quick['week_seconds'] === 3600 && $quick['seconds'] === 0 && count($quick['marks']) === 1, 'Atalho conta a madrugada e mantém a entrada aberta sem duração');
+    $assert(wf_ponto_today($pdo, 5, $at('2020-08-03'))['week_seconds'] === 0, 'Atalho reinicia a semana na segunda-feira');
     $assert($month['month_seconds'] === (3 * (8 * 3600 + 24 * 60)) + 1800, 'Mes exclui junho e rateia meia-noite');
     $assert($month['month_start']->format('Y-m-d') === '2020-07-01' && $month['month_end']->format('Y-m-d') === '2020-07-31', 'Limites inclusivos do mes');
     $assert($month['weeks'][0]['start']->format('Y-m-d') === '2020-06-29' && $month['weeks'][4]['end']->format('Y-m-d') === '2020-08-02', 'Semanas completas segunda a domingo');

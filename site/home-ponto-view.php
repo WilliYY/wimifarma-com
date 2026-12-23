@@ -89,6 +89,29 @@ function wf_ponto_render_shortcut(?array $status, string $csrf, ?array $feedback
         <?php if (isset($status['at'])): ?>
             <span class="wf-ponto-source"><?php echo wf_home_e(wf_ponto_origin_label($status)); ?></span>
         <?php endif; ?>
+        <?php if (isset($status['today'])):
+            $today = $status['today'];
+            $marks = $today['marks'];
+            ?>
+            <a class="wf-ponto-trace" href="/?ponto=1#hoje" title="Ver batidas de hoje e períodos concluídos">
+                <span class="wf-ponto-recent">
+                    <?php if (!$marks): ?>
+                        <?php echo $today['day_off'] ? 'Folga' : 'Sem batidas hoje'; ?>
+                    <?php else: ?>
+                        <?php if (count($marks) > 4): ?><span>+<?php echo count($marks) - 4; ?></span><?php endif; ?>
+                        <?php foreach (array_slice($marks, -4) as $mark): ?>
+                            <span class="<?php echo $mark['type'] === 'entrada' ? 'is-in' : 'is-out'; ?>">
+                                <?php echo $mark['type'] === 'entrada' ? '↗' : '↘'; ?>
+                                <span class="wf-visually-hidden"><?php echo $mark['type'] === 'entrada' ? 'Entrada' : 'Saída'; ?></span>
+                                <?php echo $mark['at']->format('H:i') . ($mark['adjusted'] ? '*' : ''); ?>
+                            </span>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </span>
+                <span>Hoje <strong><?php echo wf_ponto_short_duration($today['seconds']); ?></strong></span>
+                <span>Semana <strong><?php echo wf_ponto_short_duration($today['week_seconds']); ?></strong></span>
+            </a>
+        <?php endif; ?>
         <?php if (($status['note'] ?? '') !== ''): ?>
             <p class="wf-ponto-today-note"><strong>Hoje</strong> <?php echo wf_home_e($status['note']); ?></p>
         <?php endif; ?>
@@ -356,8 +379,8 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Ponto · Wimifarma</title>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
-    <link rel="stylesheet" href="/ponto.css?v=5">
-    <script src="/ponto.js?v=5" type="module"></script>
+    <link rel="stylesheet" href="/ponto.css?v=6">
+    <script src="/ponto.js?v=6" type="module"></script>
 </head>
 <body class="wf-ponto-page" data-today="<?php echo $today->format('Y-m-d'); ?>">
     <header class="ponto-top">
