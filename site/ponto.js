@@ -36,6 +36,7 @@ function renderMark(mark) {
         edit.setAttribute('aria-label', 'Editar ' + description);
         form.elements.ponto_batida.value = mark.id;
         form.elements.ponto_expected_at.value = mark.at;
+        form.elements.ponto_expected_revision.value = mark.editRevision;
         form.elements.ponto_novo_horario.value = mark.at.slice(0, 19);
         edit.addEventListener('click', () => {
             form.hidden = !form.hidden;
@@ -109,7 +110,8 @@ function restoreRejectedChange(add, retry) {
         .find(button => button.querySelector('time').dateTime === date);
     if (!cell) return;
     const day = JSON.parse(cell.dataset.day);
-    const index = day.marks.findIndex(mark => mark.id === data.id && mark.at === data.at);
+    const index = day.marks.findIndex(mark => mark.id === data.id && mark.at === data.at
+        && mark.editRevision === data.revision);
     // Never reuse an old edit if the team member's record has changed.
     if (data.id ? index < 0 : day.off || date > document.body.dataset.today) return;
     cell.focus({preventScroll: true});

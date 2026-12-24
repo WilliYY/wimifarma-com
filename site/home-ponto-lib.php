@@ -113,13 +113,18 @@ function wf_ponto_punch(PDO $pdo, int $userId, string $expectedId): ?array
             $pdo->rollBack();
             return null;
         }
-        $statement = $pdo->prepare('INSERT INTO core_ponto_punches (user_id, is_open, origin_ip, origin_device) VALUES (:user_id, :is_open, :ip, :device) RETURNING id');
+        $statement = $pdo->prepare('INSERT INTO core_ponto_punches (user_id, is_open, origin_ip, origin_device) VALUES (:user_id, :is_open, :ip, :device) RETURNING id, punched_at');
         $statement->bindValue(':ip', $origin['ip'], $origin['ip'] === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
         $statement->bindValue(':device', $origin['device']);
         $statement->bindValue(':user_id', $userId, PDO::PARAM_INT);
         $statement->bindValue(':is_open', !$status['is_open'], PDO::PARAM_BOOL);
         $statement->execute();
-        wf_ponto_xp_enqueue($pdo, (int) $statement->fetchColumn(), $userId);
+        $punch = $statement->fetch(PDO::FETCH_ASSOC);
+        if ($status['at'] !== null && (new DateTimeImmutable($punch['punched_at']))->getTimestamp() <= $status['at']->getTimestamp()) {
+            $pdo->rollBack();
+            return null;
+        }
+        wf_ponto_xp_enqueue($pdo, (int) $punch['id'], $userId);
         $status = wf_ponto_status($pdo, $userId);
         $pdo->commit();
         return $status;
@@ -131,8 +136,14 @@ function wf_ponto_punch(PDO $pdo, int $userId, string $expectedId): ?array
     }
 }
 
-function wf_ponto_adjust(PDO $pdo, int $actorId, int $userId, string $punchId, string $expectedAt, DateTimeImmutable $newAt): bool
+// The same time and direction can recur after later corrections. Compare both audit IDs too.
+const WF_PONTO_EDIT_REVISION_SQL = "concat(CASE WHEN p.is_open THEN 'entrada:' ELSE 'saida:' END,
+    COALESCE((SELECT max(a.id) FROM core_ponto_adjustments a WHERE a.punch_id = p.id), 0), ':',
+    COALESCE((SELECT max(r.id) FROM core_ponto_reclassifications r WHERE r.punch_id = p.id), 0))";
+
+function wf_ponto_adjust(PDO $pdo, int $actorId, int $userId, string $punchId, string $expectedAt, DateTimeImmutable $newAt, string $expectedRevision, ?string &$reason = null): bool
 {
+    $reason = null;
     if (!preg_match('/^[1-9][0-9]*$/D', $punchId)) {
         return false;
     }
@@ -142,8 +153,10 @@ function wf_ponto_adjust(PDO $pdo, int $actorId, int $userId, string $punchId, s
             $pdo->rollBack();
             return false;
         }
-        $statement = $pdo->prepare('SELECT id, is_open, punched_at FROM core_ponto_effective_punches WHERE user_id = :user_id ORDER BY punched_at, id');
-        $statement->execute(['user_id' => $userId]);
+        $statement = $pdo->prepare('SELECT p.id, p.is_open, p.punched_at,
+            CASE WHEN p.id = :punch_id THEN ' . WF_PONTO_EDIT_REVISION_SQL . ' END AS edit_revision
+            FROM core_ponto_effective_punches p WHERE p.user_id = :user_id ORDER BY p.punched_at, p.id');
+        $statement->execute(['user_id' => $userId, 'punch_id' => $punchId]);
         $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
         $serverNow = new DateTimeImmutable((string) $pdo->query('SELECT clock_timestamp()')->fetchColumn());
         foreach ($rows as $index => $row) {
@@ -151,11 +164,16 @@ function wf_ponto_adjust(PDO $pdo, int $actorId, int $userId, string $punchId, s
                 continue;
             }
             $previousAt = (new DateTimeImmutable($row['punched_at']))->setTimezone(new DateTimeZone('America/Sao_Paulo'));
-            if ($previousAt->format('Y-m-d\TH:i:s.uP') !== $expectedAt || $newAt > $serverNow
-                || ($index > 0 && ($newAt < new DateTimeImmutable($rows[$index - 1]['punched_at'])
-                    || ($newAt == new DateTimeImmutable($rows[$index - 1]['punched_at']) && (int) $punchId < (int) $rows[$index - 1]['id'])))
-                || (isset($rows[$index + 1]) && ($newAt > new DateTimeImmutable($rows[$index + 1]['punched_at'])
-                    || ($newAt == new DateTimeImmutable($rows[$index + 1]['punched_at']) && (int) $punchId > (int) $rows[$index + 1]['id'])))) {
+            if ($previousAt->format('Y-m-d\TH:i:s.uP') !== $expectedAt || $row['edit_revision'] !== $expectedRevision) {
+                $reason = 'stale';
+                $pdo->rollBack();
+                return false;
+            }
+            $second = $newAt->getTimestamp();
+            if ($newAt > $serverNow
+                || ($index > 0 && $second <= (new DateTimeImmutable($rows[$index - 1]['punched_at']))->getTimestamp())
+                || (isset($rows[$index + 1]) && $second >= (new DateTimeImmutable($rows[$index + 1]['punched_at']))->getTimestamp())) {
+                $reason = 'order';
                 $pdo->rollBack();
                 return false;
             }
@@ -180,6 +198,7 @@ function wf_ponto_adjust(PDO $pdo, int $actorId, int $userId, string $punchId, s
             $pdo->commit();
             return true;
         }
+        $reason = 'stale';
         $pdo->rollBack();
         return false;
     } catch (Throwable $error) {
@@ -330,7 +349,7 @@ function wf_ponto_edit_sequence(PDO $pdo, int $actorId, int $userId, ?DateTimeIm
                     $matchedIndexes[] = $index;
                     continue;
                 }
-                if (new DateTimeImmutable($row['punched_at']) != $mark['at']) {
+                if ((new DateTimeImmutable($row['punched_at']))->getTimestamp() !== $mark['at']->getTimestamp()) {
                     continue;
                 }
                 $pdo->rollBack();
@@ -475,10 +494,11 @@ function wf_ponto_days(PDO $pdo, int $userId, DateTimeImmutable $windowStart, Da
             SELECT id, is_open, punched_at, adjusted, origin_ip, origin_device, manual
             FROM core_ponto_effective_punches WHERE user_id = :user_id
         )
-        SELECT * FROM marks WHERE punched_at >= :window_start AND punched_at < :window_end
-        UNION ALL (SELECT * FROM marks WHERE punched_at < :previous_start ORDER BY punched_at DESC, id DESC LIMIT 1)
-        UNION ALL (SELECT * FROM marks WHERE punched_at >= :next_end ORDER BY punched_at, id LIMIT 1)
-        ORDER BY punched_at, id');
+        SELECT p.*, ' . WF_PONTO_EDIT_REVISION_SQL . ' AS edit_revision FROM (
+            SELECT * FROM marks WHERE punched_at >= :window_start AND punched_at < :window_end
+            UNION ALL (SELECT * FROM marks WHERE punched_at < :previous_start ORDER BY punched_at DESC, id DESC LIMIT 1)
+            UNION ALL (SELECT * FROM marks WHERE punched_at >= :next_end ORDER BY punched_at, id LIMIT 1)
+        ) p ORDER BY p.punched_at, p.id');
     $statement->execute([
         'user_id' => $userId,
         'window_start' => $windowStart->format(DateTimeInterface::ATOM),
@@ -507,6 +527,7 @@ function wf_ponto_days(PDO $pdo, int $userId, DateTimeImmutable $windowStart, Da
         if (isset($days[$key])) {
             $days[$key]['marks'][] = [
                 'id' => (string) $row['id'], 'type' => $isOpen ? 'entrada' : 'saida', 'at' => $at,
+                'edit_revision' => $row['edit_revision'],
                 'adjusted' => in_array($row['adjusted'], [true, 1, '1', 't'], true),
                 'manual' => in_array($row['manual'], [true, 1, '1', 't'], true),
                 'origin_ip' => $row['origin_ip'], 'origin_device' => $row['origin_device'], 'period_seconds' => null,

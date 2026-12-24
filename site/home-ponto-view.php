@@ -169,6 +169,7 @@ function wf_ponto_calendar_day(array $day, string $today, string $weekday): void
         'marks' => array_map(static fn(array $mark): array => [
             'id' => $mark['id'],
             'type' => $mark['type'] === 'entrada' ? 'Entrada' : 'Saída',
+            'editRevision' => $mark['edit_revision'],
             'at' => $mark['at']->format('Y-m-d\TH:i:s.uP'),
             'adjusted' => $mark['adjusted'],
             'origin' => wf_ponto_origin_label($mark),
@@ -273,6 +274,7 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
                         <?php wf_ponto_admin_fields('ponto_ajustar', $targetId, $csrf, $month); ?>
                         <input type="hidden" name="ponto_batida">
                         <input type="hidden" name="ponto_expected_at">
+                        <input type="hidden" name="ponto_expected_revision">
                         <label>Novo horário<input type="datetime-local" name="ponto_novo_horario" step="1" required></label>
                         <button class="wf-ponto-button">Salvar horário</button>
                     </form>
@@ -362,7 +364,7 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
     <title>Ponto · Wimifarma</title>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
     <link rel="stylesheet" href="/ponto.css?v=11">
-    <script src="/ponto.js?v=9" type="module"></script>
+    <script src="/ponto.js?v=10" type="module"></script>
 </head>
 <body class="wf-ponto-page" data-today="<?php echo $today->format('Y-m-d'); ?>">
     <header class="ponto-top">

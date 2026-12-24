@@ -53,17 +53,26 @@ function wf_home_ponto_admin_write(PDO $db, int $userId, int $targetId, string $
     if ($action === 'ponto_ajustar') {
         $punchId = wf_home_ponto_id($_POST['ponto_batida'] ?? null);
         $expectedAt = $_POST['ponto_expected_at'] ?? null;
+        $revision = $_POST['ponto_expected_revision'] ?? null;
         $newAt = wf_home_ponto_adjustment_date($_POST['ponto_novo_horario'] ?? null);
+        if (!is_string($revision) || !preg_match('/\A(?:entrada|saida):\d{1,19}:\d{1,19}\z/', $revision)) {
+            return ['ok' => false, 'message' => 'Reabra o dia e confira a batida antes de editar.'];
+        }
         if ($punchId === null || $newAt === null || !is_string($expectedAt)
             || !preg_match('/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}[+-]\d{2}:\d{2}\z/', $expectedAt)) {
             return ['ok' => false, 'message' => 'Confira a data e abra a batida novamente.'];
         }
-        if (wf_ponto_adjust($db, $userId, $targetId, (string) $punchId, $expectedAt, $newAt)) {
+        if (wf_ponto_adjust($db, $userId, $targetId, (string) $punchId, $expectedAt, $newAt, $revision, $reason)) {
             return ['ok' => true, 'message' => 'Horário atualizado.'];
         }
+        if ($reason === 'stale') {
+            return ['ok' => false, 'message' => 'A batida mudou. Reabra o dia e confira a entrada ou saída antes de editar.'];
+        }
         return [
-            'ok' => false, 'message' => 'Confira a data, a ordem das batidas e as folgas.',
-            'retry' => ['target' => $targetId, 'id' => (string) $punchId, 'at' => $expectedAt, 'value' => $newAt->format('Y-m-d\TH:i:s')],
+            'ok' => false, 'message' => $reason === 'order'
+                ? 'Os horários devem ser diferentes, estar em ordem e não podem ser futuros.'
+                : 'Confira a data, as folgas e os feriados.',
+            'retry' => ['target' => $targetId, 'id' => (string) $punchId, 'at' => $expectedAt, 'revision' => $revision, 'value' => $newAt->format('Y-m-d\TH:i:s')],
         ];
     }
 
@@ -165,7 +174,7 @@ function wf_home_ponto_handle_post(?PDO $db, int $userId, bool $canAdjust, strin
                 if (is_string($expectedId) && strlen($expectedId) <= 100) {
                     $recorded = wf_ponto_punch($db, $userId, $expectedId);
                     $feedback = $recorded === null
-                        ? array('ok' => false, 'message' => 'O estado do ponto mudou. Confira a última batida abaixo.')
+                        ? array('ok' => false, 'message' => 'Batida não registrada. Confira a última batida e evite repetir o mesmo segundo.')
                         : array('ok' => true, 'message' => ($recorded['is_open'] ? 'Entrada' : 'Saída') . ' registrada em ' . $recorded['at']->format('d/m/Y \à\s H:i:s') . '.');
                 }
             }

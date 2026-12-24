@@ -2451,7 +2451,7 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
     <title>Wimifarma</title>
     <?php if ($homePonto !== null): ?>
         <link rel="stylesheet" href="/ponto.css?v=11">
-        <script src="/ponto.js?v=9" type="module"></script>
+        <script src="/ponto.js?v=10" type="module"></script>
     <?php endif; ?>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
     <link rel="preload" as="image" type="image/svg+xml" fetchpriority="high" href="<?php echo wf_home_e($homeLogoUrl); ?>">

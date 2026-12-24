@@ -4,6 +4,8 @@ Se a conta ou o formulário mudar enquanto a página estiver aberta, o servidor 
 
 O atalho Ponto aparece ao lado do cartão do perfil na Home. O botão alterna entre **Bater entrada** e **Bater saída** a cada gravação. Para descontar um intervalo, bata a saída ao sair e a entrada ao voltar. A página **Ver meu ponto** mostra as batidas do mês e o tempo apurado. A hora da batida é definida pelo servidor e exibida no fuso `America/Sao_Paulo`.
 
+Cada batida precisa ocorrer em um segundo diferente da anterior. Se a Home ou o calendário receberem uma segunda batida no mesmo segundo, o servidor preserva a primeira, mantém a jornada no estado anterior à tentativa e não gera XP extra.
+
 ## Calendário
 
 O botão de entrada e saída ocupa mais espaço na Home e usa a largura do cartão no celular. O atalho para abrir o calendário fica separado do botão de registrar a batida.
@@ -38,7 +40,7 @@ O core enfileira a recompensa na mesma transação da batida em `core_ponto_xp_o
 
 Cada pessoa consulta e bate o próprio ponto. Apenas o login mestre exato `adm` pode selecionar outra conta individual ativa e usar as ações abaixo. O perfil `admin` por si só não dá essa permissão.
 
-- **Editar** (lápis) altera o horário de uma batida existente sem ultrapassar as batidas vizinhas. A janela mantém a pessoa, a data, a quantidade de batidas e o total do dia visíveis ao rolar a lista.
+- **Editar** (lápis) preserva o tipo da batida. O horário precisa ficar depois da batida anterior e antes da seguinte, sem coincidir com nenhuma delas, mesmo na virada do dia. Se a batida mudar em outra aba, reabra o dia para conferir a entrada ou saída atual. A tentativa antiga é descartada.
 - **Incluir batida** aceita a entrada, a saída ou um período completo. Para preencher uma jornada inteira esquecida, informe os dois horários juntos. Se uma batida avulsa inverter entradas e saídas posteriores, confira a lista de mudanças e confirme ou cancele. A confirmação perde validade se o histórico mudar.
 - Selecione a pessoa e clique em um dia sem batidas nem jornada, inclusive em meses futuros. **Marcar folga · 0h** destaca o dia em verde. **Feriado remunerado · 8h** destaca em dourado e credita oito horas no dia, na semana e no mês da data, sem criar batidas ou XP. O calendário já inclui datas agendadas. A Home conta até hoje.
 - No mesmo dia, escolha a outra opção para trocar o tipo ou use **Remover folga** ou **Remover feriado** para liberar correções manuais. Uma batida real continua permitida. Se houver batida ou jornada que atravesse o dia, mesmo em aberto, o feriado continua identificado e só os períodos encerrados contam. O crédito volta se a correção deixar o dia livre.
@@ -54,6 +56,8 @@ O core PostgreSQL guarda as batidas em `core_ponto_punches`. Novas linhas têm o
 As mudanças entre entrada e saída são gravadas em `core_ponto_reclassifications`, com tipo anterior e novo, autor, instante da ação e identificação da confirmação. A prévia é calculada sem alterar batidas. Na confirmação, o servidor confere novamente a pessoa, os horários, as correções e as folgas dentro da transação.
 
 Os formulários usam a sessão e o CSRF da Home. As ações `ponto_ajustar`, `ponto_incluir` e `ponto_folga` revalidam a conta mestre e a conta de destino dentro da transação. Cada batida verifica o último estado visto na página e serializa a gravação por usuário para impedir que um reenvio ou clique duplicado inverta o estado.
+
+Na edição, o servidor compara `ponto_expected_at` e `ponto_expected_revision` depois de bloquear a conta. A revisão inclui o tipo efetivo e os últimos IDs de ajuste e reclassificação daquela batida. Ela muda mesmo se o horário ou o tipo voltar ao valor original. Formulários sem revisão exigem reabrir o dia. A interface só restaura uma tentativa recusada por horário inválido se a revisão ainda corresponder à batida.
 
 A ação `ponto_desfazer` está desativada e retorna 403. A retirada usa `ponto_retirar`, exige autorização do mestre e prévia vinculada à pessoa, horários e folgas. A tabela `core_ponto_undos` guarda a retirada com o ator real, sem apagar o histórico.
 

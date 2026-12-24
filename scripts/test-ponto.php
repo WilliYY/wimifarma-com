@@ -117,10 +117,17 @@ try {
     }
 
     $assert(wf_ponto_status($pdo, 2) === ['id' => '0', 'is_open' => false, 'at' => null], 'Estado inicial vazio');
+    // Freeze the test schema's clock so this does not depend on the speed of the runner.
+    $pdo->exec("ALTER TABLE core_ponto_punches ALTER COLUMN punched_at SET DEFAULT TIMESTAMPTZ '2020-07-10 08:00:00-03'");
     $entry = wf_ponto_punch($pdo, 2, '0');
     $assert($entry !== null && $entry['is_open'], 'Primeira entrada');
     $assert(wf_ponto_punch($pdo, 2, '0') === null, 'Retry e aba antiga nao duplicam entrada');
+    $events = $pdo->query('SELECT count(*) FROM core_ponto_xp_outbox')->fetchColumn();
+    $assert(wf_ponto_punch($pdo, 2, $entry['id']) === null && wf_ponto_status($pdo, 2) == $entry, 'Batida rápida no mesmo segundo não fecha a jornada');
+    $assert($pdo->query('SELECT count(*) FROM core_ponto_xp_outbox')->fetchColumn() === $events, 'Batida rápida recusada não gera XP');
+    $pdo->exec("ALTER TABLE core_ponto_punches ALTER COLUMN punched_at SET DEFAULT TIMESTAMPTZ '2020-07-10 08:00:01-03'");
     $exit = wf_ponto_punch($pdo, 2, $entry['id']);
+    $pdo->exec("ALTER TABLE core_ponto_punches ALTER COLUMN punched_at SET DEFAULT date_trunc('second', clock_timestamp())");
     $assert($exit !== null && !$exit['is_open'], 'Saida fecha entrada');
     $assert(wf_ponto_punch($pdo, 2, $entry['id']) === null, 'Retry nao cria nova entrada');
     foreach ([3, 4] as $blockedId) {
@@ -172,18 +179,19 @@ try {
     $marks = $month['weeks'][4]['days'][4]['marks'];
     $assert($marks[0]['id'] === $nightId && !$marks[0]['adjusted'], 'Mark inclui ID e estado de ajuste');
     $canonical = $marks[0]['at']->format('Y-m-d\TH:i:s.uP');
-    $assert(!wf_ponto_adjust($pdo, 2, 5, $nightId, $canonical, $at('2020-07-31 23:00:00')), 'Operador nao ajusta');
-    $assert(!wf_ponto_adjust($pdo, 6, 5, $nightId, $canonical, $at('2020-07-31 23:00:00')), 'Perfil admin nao e mestre adm');
-    $assert(!wf_ponto_adjust($pdo, 1, 5, $nightId, $canonical, $at('2020-08-01 01:00:00')), 'Ajuste nao ultrapassa proxima batida');
-    $assert(!wf_ponto_adjust($pdo, 1, 5, $nightId, $canonical, $at('2020-07-01 08:00:00')), 'Ajuste nao antecede batida anterior');
-    $assert(!wf_ponto_adjust($pdo, 1, 5, $nightId, $canonical, $at('2099-01-01')), 'Ajuste futuro rejeitado');
-    $assert(wf_ponto_adjust($pdo, 1, 5, $nightId, $canonical, $at('2020-07-31 23:00:01')), 'Mestre ajusta batida existente');
-    $assert(!wf_ponto_adjust($pdo, 1, 5, $nightId, $canonical, $at('2020-07-31 23:00:00')), 'Ajuste antigo nao sobrescreve ajuste recente');
+    $assert(!wf_ponto_adjust($pdo, 2, 5, $nightId, $canonical, $at('2020-07-31 23:00:00'), $marks[0]['edit_revision']), 'Operador nao ajusta');
+    $assert(!wf_ponto_adjust($pdo, 6, 5, $nightId, $canonical, $at('2020-07-31 23:00:00'), $marks[0]['edit_revision']), 'Perfil admin nao e mestre adm');
+    $assert(!wf_ponto_adjust($pdo, 1, 5, $nightId, $canonical, $at('2020-08-01 01:00:00'), $marks[0]['edit_revision']), 'Ajuste nao ultrapassa proxima batida');
+    $assert(!wf_ponto_adjust($pdo, 1, 5, $nightId, $canonical, $at('2020-08-01 00:30:00'), $marks[0]['edit_revision']), 'Entrada não coincide com saída do mês seguinte, mesmo com ID menor');
+    $assert(!wf_ponto_adjust($pdo, 1, 5, $nightId, $canonical, $at('2020-07-01 08:00:00'), $marks[0]['edit_revision']), 'Ajuste nao antecede batida anterior');
+    $assert(!wf_ponto_adjust($pdo, 1, 5, $nightId, $canonical, $at('2099-01-01'), $marks[0]['edit_revision']), 'Ajuste futuro rejeitado');
+    $assert(wf_ponto_adjust($pdo, 1, 5, $nightId, $canonical, $at('2020-07-31 23:00:01'), $marks[0]['edit_revision']), 'Mestre ajusta batida existente');
+    $assert(!wf_ponto_adjust($pdo, 1, 5, $nightId, $canonical, $at('2020-07-31 23:00:00'), $marks[0]['edit_revision']), 'Ajuste antigo nao sobrescreve ajuste recente');
     $changed = wf_ponto_month($pdo, 5, $at('2020-07-15'));
     $assert($changed['month_seconds'] === $month['month_seconds'] + 1799, 'Segundos preservados sem arredondamento de intervalo');
     $assert($changed['weeks'][4]['days'][4]['marks'][0]['adjusted'], 'Ajuste aparece no mark');
     $updatedAt = $changed['weeks'][4]['days'][4]['marks'][0]['at'];
-    $assert(wf_ponto_adjust($pdo, 1, 5, $nightId, $updatedAt->format('Y-m-d\TH:i:s.uP'), $updatedAt), 'Ajuste identico confirma sem nova escrita');
+    $assert(wf_ponto_adjust($pdo, 1, 5, $nightId, $updatedAt->format('Y-m-d\TH:i:s.uP'), $updatedAt, $changed['weeks'][4]['days'][4]['marks'][0]['edit_revision']), 'Ajuste identico confirma sem nova escrita');
     $assert((int) $pdo->query('SELECT count(*) FROM core_ponto_adjustments')->fetchColumn() === 1, 'Uma auditoria apenas');
     $original = new DateTimeImmutable((string) $pdo->query('SELECT punched_at FROM core_ponto_punches WHERE id = ' . (int) $nightId)->fetchColumn());
     $assert($original == $at('2020-07-31 23:30:00'), 'Original preservado');
@@ -202,7 +210,13 @@ try {
     $_POST = ['ponto_dia' => '2020-07-10', 'ponto_entrada' => '09:00', 'ponto_saida' => '10:15'];
     $rejected = wf_home_ponto_admin_write($pdo, 1, 8, 'ponto_incluir');
     $assert(!$rejected['ok'] && $rejected['retry'] === ['target' => 8, 'day' => '2020-07-10', 'entry' => '09:00', 'exit' => '10:15'], 'Sobreposicao devolve horarios para corrigir no mesmo dia e usuario');
-    $_POST = ['ponto_batida' => $latest['id'], 'ponto_expected_at' => $latest['at']->format('Y-m-d\TH:i:s.uP'), 'ponto_novo_horario' => '2020-07-10T07:00'];
+    $_POST = ['ponto_batida' => $latest['id'], 'ponto_expected_at' => $latest['at']->format('Y-m-d\TH:i:s.uP'), 'ponto_novo_horario' => '2020-07-10T12:30'];
+    $assert(!wf_home_ponto_admin_write($pdo, 1, 8, 'ponto_ajustar')['ok'], 'Formulário antigo sem revisão não ajusta a batida');
+    $_POST['ponto_expected_revision'] = 'saida:0:0';
+    $_POST['ponto_novo_horario'] = '2020-07-10T08:00';
+    $rejected = wf_home_ponto_admin_write($pdo, 1, 8, 'ponto_ajustar');
+    $assert(!$rejected['ok'] && $rejected['retry']['revision'] === 'saida:0:0', 'Saída não pode coincidir com a entrada anterior');
+    $_POST['ponto_novo_horario'] = '2020-07-10T07:00';
     $rejected = wf_home_ponto_admin_write($pdo, 1, 8, 'ponto_ajustar');
     $assert(!$rejected['ok'] && $rejected['retry']['id'] === $latest['id'] && $rejected['retry']['value'] === '2020-07-10T07:00:00', 'Ajuste rejeitado preserva a tentativa para revisao');
     $_POST['ponto_expected_at'] = 'invalido';
@@ -220,10 +234,10 @@ try {
     $assert($retroMonth['weeks'][1]['days'][4]['marks'][0]['adjusted'], 'Batida incluida pelo mestre identificada como correcao');
     $retroId = $retroMonth['weeks'][0]['days'][0]['marks'][0]['id'];
     $retroAt = $retroMonth['weeks'][0]['days'][0]['marks'][0]['at'];
-    $assert(wf_ponto_adjust($pdo, 1, 8, $retroId, $retroAt->format('Y-m-d\TH:i:s.uP'), $at('2020-06-29 02:00')), 'Ajuste considera vizinhos cronologicos apos inclusao retroativa');
+    $assert(wf_ponto_adjust($pdo, 1, 8, $retroId, $retroAt->format('Y-m-d\TH:i:s.uP'), $at('2020-06-29 02:00'), $retroMonth['weeks'][0]['days'][0]['marks'][0]['edit_revision']), 'Ajuste considera vizinhos cronologicos apos inclusao retroativa');
     $assert(wf_ponto_add_missing($pdo, 1, 8, $at('2020-06-28 23:00'), $at('2020-06-29 01:00')), 'Retry usa horarios originais mesmo depois de ajuste');
     $assert((int) $pdo->query('SELECT count(*) FROM core_ponto_punches WHERE user_id = 8')->fetchColumn() === 4, 'Retry apos ajuste nao recria jornada original');
-    $assert(!wf_ponto_adjust($pdo, 1, 8, $retroId, $at('2020-06-29 02:00')->format('Y-m-d\TH:i:s.uP'), $at('2020-07-10 08:00')), 'Empate de horario nao inverte ordem por ID retroativo');
+    $assert(!wf_ponto_adjust($pdo, 1, 8, $retroId, $at('2020-06-29 02:00')->format('Y-m-d\TH:i:s.uP'), $at('2020-07-10 08:00'), wf_ponto_today($pdo, 8, $at('2020-06-29'))['marks'][0]['edit_revision']), 'Empate de horario nao inverte ordem por ID retroativo');
     $assert(!wf_ponto_add_missing($pdo, 1, 8, $at('2020-07-10 09:00'), $at('2020-07-10 13:00')), 'Sobreposicao com par existente rejeitada');
     $assert(!wf_ponto_add_missing($pdo, 1, 8, $at('2020-07-10 08:00'), $at('2020-07-10 13:00')), 'Retry parcial nao altera par');
     $assert(wf_ponto_add_missing($pdo, 1, 8, $at('2020-07-10 13:00'), null), 'Entrada avulsa aceita');
@@ -250,7 +264,7 @@ try {
     $assert(!wf_ponto_add_missing($pdo, 1, 9, null, $at('2020-07-06 01:00')), 'Saida avulsa nao fecha jornada atravessando folga');
     $assert(wf_ponto_add_missing($pdo, 1, 9, null, $at('2020-07-04 23:30')), 'Saida avulsa fora da folga aceita');
     $beforeOff = wf_ponto_status($pdo, 9);
-    $assert(!wf_ponto_adjust($pdo, 1, 9, $beforeOff['id'], $beforeOff['at']->format('Y-m-d\TH:i:s.uP'), $at('2020-07-06 01:00')), 'Ajuste nao atravessa folga silenciosamente');
+    $assert(!wf_ponto_adjust($pdo, 1, 9, $beforeOff['id'], $beforeOff['at']->format('Y-m-d\TH:i:s.uP'), $at('2020-07-06 01:00'), 'saida:0:0'), 'Ajuste nao atravessa folga silenciosamente');
     $assert(wf_ponto_set_day_off($pdo, 1, 9, '2020-07-05', false), 'Mestre desmarca folga');
     $assert((int) $pdo->query("SELECT count(*) FROM core_ponto_days_off WHERE user_id = 9 AND day = '2020-07-05'")->fetchColumn() === 2, 'Desmarcar preserva historico');
     $assert(!wf_ponto_month($pdo, 9, $at('2020-07-15'))['weeks'][0]['days'][6]['day_off'], 'Calendario usa ultimo evento de folga');
@@ -308,6 +322,7 @@ try {
     $seed(11, true, '2020-07-10 08:00');
     $middle = $seed(11, false, '2020-07-10 13:00');
     $last = $seed(11, true, '2020-07-10 17:00');
+    $oldMark = wf_ponto_today($pdo, 11, $at('2020-07-10'))['marks'][2];
     $oldStatus = wf_ponto_status($pdo, 11);
     $preview = null;
     $assert(!wf_ponto_add_missing($pdo, 1, 11, null, $at('2020-07-10 12:00'), null, $preview), 'Avulsa historica exige confirmacao para reclassificar posteriores');
@@ -328,6 +343,24 @@ try {
     $newStatus = wf_ponto_status($pdo, 11);
     $assert(str_starts_with($newStatus['id'], $last . ':') && !$newStatus['is_open'], 'Status muda revisao mesmo preservando ID da ultima batida');
     $assert(wf_ponto_punch($pdo, 11, $oldStatus['id']) === null, 'Pagina anterior a reclassificacao nao bate na direcao antiga');
+    $_POST = ['ponto_batida' => $last, 'ponto_expected_at' => $oldMark['at']->format('Y-m-d\TH:i:s.uP'),
+        'ponto_expected_revision' => $oldMark['edit_revision'], 'ponto_novo_horario' => '2020-07-10T17:30'];
+    $stale = wf_home_ponto_admin_write($pdo, 1, 11, 'ponto_ajustar');
+    $assert(!$stale['ok'] && !isset($stale['retry']) && wf_ponto_status($pdo, 11) == $newStatus, 'Aba aberta antes da reclassificação não edita nem restaura a tentativa');
+    $_POST['ponto_expected_revision'] = $correctedMarks[3]['edit_revision'];
+    $assert(wf_home_ponto_admin_write($pdo, 1, 11, 'ponto_ajustar')['ok'], 'Aba atualizada ajusta saída reclassificada');
+    $corrected = wf_ponto_today($pdo, 11, $at('2020-07-10'));
+    $assert(array_column($corrected['marks'], 'type') === ['entrada', 'saida', 'entrada', 'saida']
+        && $corrected['seconds'] === 30600 && !wf_ponto_status($pdo, 11)['is_open'], 'Correção após almoço mantém ordem e total de 8h30');
+    $priorForm = $_POST;
+    $_POST['ponto_expected_revision'] = $corrected['marks'][3]['edit_revision'];
+    $_POST['ponto_expected_at'] = $corrected['marks'][3]['at']->format('Y-m-d\TH:i:s.uP');
+    $_POST['ponto_novo_horario'] = '2020-07-10T17:00';
+    $assert(wf_home_ponto_admin_write($pdo, 1, 11, 'ponto_ajustar')['ok'], 'A revisão atual permite voltar ao horário original');
+    $_POST = $priorForm;
+    $stale = wf_home_ponto_admin_write($pdo, 1, 11, 'ponto_ajustar');
+    $assert(!$stale['ok'] && !isset($stale['retry']) && wf_ponto_today($pdo, 11, $at('2020-07-10'))['seconds'] === 28800, 'Mesmo horário e tipo após duas alterações não tornam a aba antiga válida');
+    $_POST = [];
     $assert(!wf_ponto_add_missing($pdo, 1, 11, null, $at('2020-07-10 12:00'), $token, $preview) && $preview === null, 'Token obsoleto rejeitado mesmo quando inclusao virou retry sem reclassificacao');
     $assert(wf_ponto_add_missing($pdo, 1, 11, null, $at('2020-07-10 12:00')), 'Retry sem token nao duplica correcao confirmada');
     $assert(wf_ponto_punch($pdo, 11, $newStatus['id']) !== null, 'Pagina atualizada aceita batida com revisao atual');
@@ -341,7 +374,7 @@ try {
     $assert(!wf_ponto_add_missing($pdo, 1, 12, null, $at('2020-07-10 12:00'), $token), 'Folga concorrente invalida token sem gravar');
     $assert(!wf_ponto_add_missing($pdo, 1, 12, null, $at('2020-07-10 12:00'), null, $preview) && $preview !== null, 'Prepara nova confirmacao no estado atual');
     $token = $preview['token'];
-    $assert(wf_ponto_adjust($pdo, 1, 12, $concurrentMark, $at('2020-07-10 13:00')->format('Y-m-d\TH:i:s.uP'), $at('2020-07-10 13:05')), 'Altera horario entre previa e confirmacao');
+    $assert(wf_ponto_adjust($pdo, 1, 12, $concurrentMark, $at('2020-07-10 13:00')->format('Y-m-d\TH:i:s.uP'), $at('2020-07-10 13:05'), 'saida:0:0'), 'Altera horario entre previa e confirmacao');
     $assert(!wf_ponto_add_missing($pdo, 1, 12, null, $at('2020-07-10 12:00'), $token), 'Ajuste concorrente invalida confirmacao anterior');
     $assert((int) $pdo->query('SELECT count(*) FROM core_ponto_punches WHERE user_id = 12')->fetchColumn() === 3, 'Confirmacoes obsoletas nao deixam inclusao parcial');
 
@@ -379,7 +412,7 @@ try {
     $assert(!wf_ponto_remove($pdo, 1, 15, (string) $b, $expected, null, $preview)
         && count($preview['changes']) === 1 && !$preview['changes'][0]['open'], 'Prévia identifica a nova saída');
     $token = $preview['token'];
-    $assert(wf_ponto_adjust($pdo, 1, 15, (string) $a, $at('2020-07-10 08:00')->format('Y-m-d\TH:i:s.uP'), $at('2020-07-10 08:30')), 'Ajuste após a prévia');
+    $assert(wf_ponto_adjust($pdo, 1, 15, (string) $a, $at('2020-07-10 08:00')->format('Y-m-d\TH:i:s.uP'), $at('2020-07-10 08:30'), 'entrada:0:0'), 'Ajuste após a prévia');
     $assert(!wf_ponto_remove($pdo, 1, 15, (string) $b, $expected, $token), 'Alteração simultânea exige nova prévia');
     wf_ponto_remove($pdo, 1, 15, (string) $b, $expected, null, $preview);
     $assert(wf_ponto_remove($pdo, 1, 15, (string) $b, $expected, $preview['token']), 'Retirada intermediária e reclassificação atômica');
