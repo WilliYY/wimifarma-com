@@ -205,10 +205,10 @@ function wf_ponto_lock_admin(PDO $pdo, int $actorId, int $userId): bool
     return (bool) $statement->fetchColumn();
 }
 
-function wf_ponto_set_day_off(PDO $pdo, int $actorId, int $userId, string $day, bool $dayOff): bool
+function wf_ponto_set_day_off(PDO $pdo, int $actorId, int $userId, string $day, bool $dayOff, bool $paidHoliday = false): bool
 {
     $date = DateTimeImmutable::createFromFormat('!Y-m-d', $day, new DateTimeZone('America/Sao_Paulo'));
-    if (!$date || $date->format('Y-m-d') !== $day) {
+    if (!$date || $date->format('Y-m-d') !== $day || ($paidHoliday && !$dayOff)) {
         return false;
     }
     $pdo->beginTransaction();
@@ -217,10 +217,11 @@ function wf_ponto_set_day_off(PDO $pdo, int $actorId, int $userId, string $day, 
             $pdo->rollBack();
             return false;
         }
-        $statement = $pdo->prepare('SELECT day_off FROM core_ponto_days_off WHERE user_id = :user_id AND day = :day ORDER BY id DESC LIMIT 1');
+        $statement = $pdo->prepare('SELECT day_off, paid_holiday FROM core_ponto_days_off WHERE user_id = :user_id AND day = :day ORDER BY id DESC LIMIT 1');
         $statement->execute(['user_id' => $userId, 'day' => $day]);
-        $current = in_array($statement->fetchColumn(), [true, 1, '1', 't'], true);
-        if ($current === $dayOff) {
+        $current = $statement->fetch(PDO::FETCH_ASSOC);
+        if (in_array($current['day_off'] ?? false, [true, 1, '1', 't'], true) === $dayOff
+            && in_array($current['paid_holiday'] ?? false, [true, 1, '1', 't'], true) === $paidHoliday) {
             $pdo->commit();
             return true;
         }
@@ -233,10 +234,11 @@ function wf_ponto_set_day_off(PDO $pdo, int $actorId, int $userId, string $day, 
                 return false;
             }
         }
-        $statement = $pdo->prepare('INSERT INTO core_ponto_days_off (user_id, day, day_off, actor_user_id) VALUES (:user_id, :day, :day_off, :actor_id)');
+        $statement = $pdo->prepare('INSERT INTO core_ponto_days_off (user_id, day, day_off, paid_holiday, actor_user_id) VALUES (:user_id, :day, :day_off, :paid_holiday, :actor_id)');
         $statement->bindValue(':user_id', $userId, PDO::PARAM_INT);
         $statement->bindValue(':day', $day);
         $statement->bindValue(':day_off', $dayOff, PDO::PARAM_BOOL);
+        $statement->bindValue(':paid_holiday', $paidHoliday, PDO::PARAM_BOOL);
         $statement->bindValue(':actor_id', $actorId, PDO::PARAM_INT);
         $statement->execute();
         $pdo->commit();
@@ -486,7 +488,10 @@ function wf_ponto_days(PDO $pdo, int $userId, DateTimeImmutable $windowStart, Da
     ]);
     $days = [];
     for ($date = $windowStart; $date < $windowEnd; $date = $date->modify('+1 day')) {
-        $days[$date->format('Y-m-d')] = ['date' => $date, 'marks' => [], 'seconds' => 0, 'day_off' => false];
+        $days[$date->format('Y-m-d')] = [
+            'date' => $date, 'marks' => [], 'seconds' => 0, 'day_off' => false,
+            'paid_holiday' => false, 'holiday_seconds' => 0,
+        ];
     }
     $notes = wf_ponto_notes($pdo, $userId, $windowStart->format('Y-m-d'), $windowEnd->format('Y-m-d'));
     foreach ($notes as $date => $note) {
@@ -528,10 +533,23 @@ function wf_ponto_days(PDO $pdo, int $userId, DateTimeImmutable $windowStart, Da
             $entry = null;
         }
     }
-    $statement = $pdo->prepare('SELECT DISTINCT ON (day) day, day_off FROM core_ponto_days_off WHERE user_id = :user_id AND day >= :start_day AND day < :end_day ORDER BY day, id DESC');
+    // An unfinished overnight shift occupies days already reached, never future dates.
+    $now = new DateTimeImmutable('now', $timezone);
+    foreach ($days as $key => $day) {
+        $days[$key]['has_work'] = $day['marks'] !== [] || $day['seconds'] > 0
+            || ($entry !== null && $entry < $day['date'] && $day['date'] <= $now);
+    }
+    $statement = $pdo->prepare('SELECT DISTINCT ON (day) day, day_off, paid_holiday FROM core_ponto_days_off WHERE user_id = :user_id AND day >= :start_day AND day < :end_day ORDER BY day, id DESC');
     $statement->execute(['user_id' => $userId, 'start_day' => $windowStart->format('Y-m-d'), 'end_day' => $windowEnd->format('Y-m-d')]);
     foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $days[$row['day']]['day_off'] = in_array($row['day_off'], [true, 1, '1', 't'], true);
+        $key = $row['day'];
+        $days[$key]['day_off'] = in_array($row['day_off'], [true, 1, '1', 't'], true);
+        $days[$key]['paid_holiday'] = in_array($row['paid_holiday'], [true, 1, '1', 't'], true);
+        // A real shift, even one spanning midnight, takes precedence over the credit.
+        if ($days[$key]['paid_holiday'] && !$days[$key]['has_work']) {
+            $days[$key]['holiday_seconds'] = 8 * 3600;
+            $days[$key]['seconds'] = $days[$key]['holiday_seconds'];
+        }
     }
     return $days;
 }

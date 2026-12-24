@@ -269,6 +269,8 @@
 .ponto-day:is(:nth-child(6), :nth-child(7)):not(.is-today) time { color: #6550a5; }
 .ponto-day.is-adjacent { background: #f3f6fa; color: #70839b; }
 .ponto-day.is-off { background: var(--soft-green); }
+.ponto-day.is-holiday { background: #fff8e7; }
+.is-holiday .ponto-off-label { color: #804509; background: #ffebbb; }
 .ponto-day.is-today { box-shadow: inset 0 0 0 2px var(--accent); background: var(--pale); }
 .ponto-day:hover { background: #e5f1ff; box-shadow: inset 0 0 0 2px var(--accent); z-index: 1; }
 .ponto-day:active { background: var(--on-blue); }
@@ -481,10 +483,16 @@
 .ponto-dialog .ponto-edit { margin-top: 8px; flex-wrap: wrap; }
 .ponto-add label { font-size: .92em; font-weight: 600; min-width: 0; }
 .ponto-add input { display: block; width: 100%; margin-top: 4px; }
-.ponto-off-form .ponto-text-button { width: 100%; }
-.ponto-dialog .ponto-off-form { margin-top: 14px; }
-.ponto-off-form .ponto-text-button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; color: var(--green); background: var(--soft-green); }
-.ponto-off-form .ponto-text-button:hover { background: #d4f3e4; }
+.ponto-dialog .ponto-off-form:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+    gap: 10px;
+    margin-top: 14px;
+}
+.ponto-off-form .ponto-text-button:not([hidden]) { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; color: var(--green); background: var(--soft-green); }
+.ponto-off-form .ponto-text-button[data-off]:hover { background: #d4f3e4; }
+.ponto-off-form .ponto-text-button[data-holiday] { color: #804509; background: #fff1d0; }
+.ponto-off-form .ponto-text-button[data-holiday]:hover { background: #ffe5a6; }
 #ponto-review p { margin: 14px 0; color: var(--muted); }
 #ponto-review ul { margin: 0 0 16px; padding: 0; max-height: 36dvh; overflow: auto; }
 #ponto-review li, #ponto-review form { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; }
@@ -581,6 +589,7 @@
     .ponto-today-link { height: 36px; padding-inline: 10px; }
 }
 @media (max-width: 540px) {
+    .ponto-day.is-holiday .ponto-off-label { padding-inline: 1px; font-size: clamp(9px, 2.7vw, 12px); }
     .ponto-month-total { width: 100%; justify-content: space-between; }
     .ponto-nav { width: 100%; }
     .ponto-nav h2 { flex: 1; }

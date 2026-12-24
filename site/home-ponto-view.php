@@ -97,7 +97,7 @@ function wf_ponto_render_shortcut(?array $status, string $csrf, ?array $feedback
             <a class="wf-ponto-trace" href="/?ponto=1#hoje" title="Ver batidas de hoje e períodos concluídos">
                 <span class="wf-ponto-recent">
                     <?php if (!$marks): ?>
-                        <?php echo $today['day_off'] ? 'Folga' : 'Sem batidas hoje'; ?>
+                        <?php echo $today['paid_holiday'] ? 'Feriado' : ($today['day_off'] ? 'Folga' : 'Sem batidas hoje'); ?>
                     <?php else: ?>
                         <?php if (count($marks) > 4): ?><span>+<?php echo count($marks) - 4; ?></span><?php endif; ?>
                         <?php foreach (array_slice($marks, -4) as $mark): ?>
@@ -138,6 +138,9 @@ function wf_ponto_calendar_day(array $day, string $today, string $weekday): void
     $marks = $day['marks'];
     $count = count($marks);
     $off = $day['day_off'];
+    $holiday = $day['paid_holiday'];
+    $offLabel = $holiday ? 'Feriado' : 'Folga';
+    $offIcon = $holiday ? 'calendar' : 'off';
     $note = $day['note'] ?? '';
     $seconds = (int) $day['seconds'];
     $classes = ['ponto-day'];
@@ -148,7 +151,7 @@ function wf_ponto_calendar_day(array $day, string $today, string $weekday): void
         $classes[] = 'is-today';
     }
     if ($off) {
-        $classes[] = 'is-off';
+        $classes[] = $holiday ? 'is-holiday' : 'is-off';
     }
     if ($note !== '') $classes[] = 'has-note';
     $label = $weekday . ', ' . $date->format('d/m/Y');
@@ -158,9 +161,10 @@ function wf_ponto_calendar_day(array $day, string $today, string $weekday): void
         'date' => $iso,
         'label' => $label,
         'off' => $off,
+        'holiday' => $holiday,
         'note' => $note,
         'revision' => $day['note_id'] ?? '0',
-        'worked' => $seconds > 0,
+        'worked' => $day['has_work'],
         'total' => $duration,
         'marks' => array_map(static fn(array $mark): array => [
             'id' => $mark['id'],
@@ -173,14 +177,14 @@ function wf_ponto_calendar_day(array $day, string $today, string $weekday): void
     ];
     ?>
     <button type="button" class="<?php echo implode(' ', $classes); ?>" aria-haspopup="dialog"
-        aria-label="<?php echo wf_home_e($label . ($off ? ', folga' : '') . ', ' . $summary . ', ' . $duration . ($note !== '' ? ', observação: ' . $note : '')); ?>"
+        aria-label="<?php echo wf_home_e($label . ($off ? ', ' . $offLabel : '') . ', ' . $summary . ', ' . $duration . ($note !== '' ? ', observação: ' . $note : '')); ?>"
         <?php if ($note !== ''): ?>title="<?php echo wf_home_e($note); ?>"<?php endif; ?>
         <?php if ($iso === $today): ?>aria-current="date"<?php endif; ?>
         data-day="<?php echo wf_home_e(json_encode($details, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)); ?>">
         <span class="ponto-date-line">
             <time datetime="<?php echo $iso; ?>"><?php echo $date->format('j'); ?></time>
             <?php if ($off && $count > 0): ?>
-                <span class="ponto-off-label" title="Folga"><?php wf_ponto_icon('off'); ?><span>Folga</span></span>
+                <span class="ponto-off-label" title="<?php echo $offLabel; ?>"><?php wf_ponto_icon($offIcon); ?><span><?php echo $offLabel; ?></span></span>
             <?php elseif ($count > 4): ?>
                 <span class="ponto-count">+<?php echo $count - 4; ?></span>
             <?php endif; ?>
@@ -188,7 +192,7 @@ function wf_ponto_calendar_day(array $day, string $today, string $weekday): void
                 <strong class="ponto-day-total" title="<?php echo $duration; ?>"><?php echo wf_ponto_short_duration($seconds); ?></strong>
             <?php endif; ?>
         </span>
-        <?php if ($off && $count === 0): ?><span class="ponto-off-label"><?php wf_ponto_icon('off'); ?>Folga</span><?php endif; ?>
+        <?php if ($off && $count === 0): ?><span class="ponto-off-label"><?php wf_ponto_icon($offIcon); ?><?php echo $offLabel; ?></span><?php endif; ?>
         <?php if ($count > 0): ?>
             <span class="ponto-times<?php echo $marks[0]['type'] === 'entrada' ? ' paired' : ''; ?>">
                 <?php foreach (array_slice($marks, 0, 4) as $position => $mark): ?>
@@ -287,7 +291,8 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
             <form method="post" action="/" class="ponto-off-form">
                 <?php wf_ponto_admin_fields('ponto_folga', $targetId, $csrf, $month); ?>
                 <input type="hidden" name="ponto_dia">
-                <button class="ponto-text-button" name="ponto_folga"><?php wf_ponto_icon('off'); ?><span></span></button>
+                <button class="ponto-text-button" name="ponto_folga" data-off><?php wf_ponto_icon('off'); ?><span></span></button>
+                <button class="ponto-text-button" name="ponto_folga" data-holiday><?php wf_ponto_icon('calendar'); ?><span></span></button>
             </form>
         <?php endif; ?>
     </dialog>
@@ -356,8 +361,8 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Ponto · Wimifarma</title>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
-    <link rel="stylesheet" href="/ponto.css?v=10">
-    <script src="/ponto.js?v=8" type="module"></script>
+    <link rel="stylesheet" href="/ponto.css?v=11">
+    <script src="/ponto.js?v=9" type="module"></script>
 </head>
 <body class="wf-ponto-page" data-today="<?php echo $today->format('Y-m-d'); ?>">
     <header class="ponto-top">
@@ -410,7 +415,7 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
                 <div class="ponto-month-total"><span>Total do mês</span><strong><?php echo wf_ponto_view_duration($month['month_seconds']); ?></strong></div>
             <?php endif; ?>
         </div>
-        <p class="ponto-calendar-hint"><?php echo $targetId !== null ? 'Selecione um dia para consultar, editar ou retirar batidas.' : 'Selecione um dia para ver as batidas e suas observações.'; ?></p>
+        <p class="ponto-calendar-hint"><?php echo $targetId !== null ? 'Selecione um dia para editar batidas, marcar folga ou feriado.' : 'Selecione um dia para ver as batidas e suas observações.'; ?></p>
         <?php if ($month === null): ?>
             <p class="wf-ponto-feedback is-error" role="alert">Não foi possível carregar o mês. Tente novamente.</p>
         <?php else: ?>

@@ -73,8 +73,13 @@ function wf_home_ponto_admin_write(PDO $db, int $userId, int $targetId, string $
     }
     if ($action === 'ponto_folga') {
         $value = $_POST['ponto_folga'] ?? null;
-        if (in_array($value, ['0', '1'], true) && wf_ponto_set_day_off($db, $userId, $targetId, $day, $value === '1')) {
-            return ['ok' => true, 'message' => $value === '1' ? 'Folga marcada.' : 'Folga removida.'];
+        if (in_array($value, ['0', '1', 'feriado'], true)
+            && wf_ponto_set_day_off($db, $userId, $targetId, $day, $value !== '0', $value === 'feriado')) {
+            return ['ok' => true, 'message' => match ($value) {
+                'feriado' => 'Feriado remunerado marcado. Crédito de 8h.',
+                '1' => 'Folga marcada.',
+                '0' => 'Marcação do dia removida.',
+            }];
         }
         return ['ok' => false, 'message' => 'Confira se já há horas ou batidas nesse dia.'];
     }

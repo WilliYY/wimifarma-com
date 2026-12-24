@@ -8,7 +8,7 @@ O atalho Ponto aparece ao lado do cartão do perfil na Home. O botão alterna en
 
 O botão de entrada e saída ocupa mais espaço na Home e usa a largura do cartão no celular. O atalho para abrir o calendário fica separado do botão de registrar a batida.
 
-Na Home, o resumo mostra até quatro batidas de hoje e os totais dos períodos encerrados no dia e na semana até hoje. Os horários e totais ficam em destaque. Quando o cartão fica estreito, os totais passam juntos para baixo das batidas. Clique no resumo para abrir o detalhe de hoje. Os horários usam as mesmas cores do calendário. O asterisco identifica ajuste administrativo. O horário em aberto só entra na soma após a saída.
+Na Home, o resumo mostra até quatro batidas de hoje e os totais de períodos encerrados e feriados remunerados no dia e na semana até hoje. Os horários e totais ficam em destaque. Quando o cartão fica estreito, os totais passam juntos para baixo das batidas. Clique no resumo para abrir o detalhe de hoje. Os horários usam as mesmas cores do calendário. O asterisco identifica ajuste administrativo. O horário em aberto só entra na soma após a saída.
 
 Em **Ver meu ponto**, use as setas para mudar de mês, clique no nome do mês para escolher outro do mesmo ano ou use **Hoje** para voltar ao mês atual. A seleção preserva a pessoa consultada. Bater entrada ou saída registra a data e a hora atuais do servidor, mostra o horário registrado e mantém o mês em consulta. A página `/?ponto=1` aceita `mes=AAAA-MM` e reserva `usuario` ao login mestre.
 
@@ -40,7 +40,8 @@ Cada pessoa consulta e bate o próprio ponto. Apenas o login mestre exato `adm` 
 
 - **Editar** (lápis) altera o horário de uma batida existente sem ultrapassar as batidas vizinhas. A janela mantém a pessoa, a data, a quantidade de batidas e o total do dia visíveis ao rolar a lista.
 - **Incluir batida** aceita a entrada, a saída ou um período completo. Para preencher uma jornada inteira esquecida, informe os dois horários juntos. Se uma batida avulsa inverter entradas e saídas posteriores, confira a lista de mudanças e confirme ou cancele. A confirmação perde validade se o histórico mudar.
-- **Marcar folga** fica disponível em dias sem batidas nem horas trabalhadas, inclusive datas futuras. **Remover folga** libera a data para correções manuais. Uma batida real continua permitida em dia de folga e o histórico conserva ambos os registros.
+- Selecione a pessoa e clique em um dia sem batidas nem jornada, inclusive em meses futuros. **Marcar folga · 0h** destaca o dia em verde. **Feriado remunerado · 8h** destaca em dourado e credita oito horas no dia, na semana e no mês da data, sem criar batidas ou XP. O calendário já inclui datas agendadas. A Home conta até hoje.
+- No mesmo dia, escolha a outra opção para trocar o tipo ou use **Remover folga** ou **Remover feriado** para liberar correções manuais. Uma batida real continua permitida. Se houver batida ou jornada que atravesse o dia, mesmo em aberto, o feriado continua identificado e só os períodos encerrados contam. O crédito volta se a correção deixar o dia livre.
 
 As correções manuais rejeitam horários futuros, sobreposições e períodos que atravessam folgas. Quando a sequência ou o horário é recusado, o formulário reabre no mesmo dia para revisão se a pessoa e a batida ainda corresponderem à tentativa. **Cancelar** descarta a edição. A tentativa nunca é salva automaticamente. As batidas originais permanecem gravadas.
 
@@ -60,7 +61,7 @@ Novas batidas pessoais gravam `origin_ip` e `origin_device` em `core_ponto_punch
 
 A ação `ponto_observacao` rejeita conta de destino. Usa a sessão, CSRF, bloqueio da conta ativa e a revisão do dia para proteger edições simultâneas. Cada alteração gera uma linha imutável em `core_ponto_notes`. A revisão mais recente vale para o calendário e a Home. Texto vazio indica remoção.
 
-Antes de publicar o PHP em um ambiente, aplique a migração versionada. Use a conta dona do schema core e ajuste o nome do container e do banco conforme o ambiente.
+Antes de publicar o PHP em um ambiente, aplique a migração versionada. Use a conta dona do schema core e ajuste o nome do container e do banco conforme o ambiente. Em instalações já atualizadas com o Ponto e XP, basta aplicar o `ALTER TABLE` de `paid_holiday` em `ponto.sql`. O padrão falso mantém todas as folgas antigas com 0h. A ação `ponto_folga` aceita `1` para folga, `feriado` para feriado remunerado e `0` para remover. A última linha por pessoa e data determina o estado e o histórico preserva o autor de cada alteração.
 
 ```bash
 docker exec -i wimifarma-core-db psql -X -v ON_ERROR_STOP=1 -U wimifarma_core -d wimifarma_core < ops/postgres/ponto.sql

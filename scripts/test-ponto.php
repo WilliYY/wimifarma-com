@@ -265,6 +265,45 @@ try {
             }
         }
     }
+    $pdo->exec("INSERT INTO core_users VALUES (81, 'feriado', true, 'user'), (82, 'feriado_plantao', true, 'user')");
+    $outboxBefore = $pdo->query('SELECT count(*) FROM core_ponto_xp_outbox')->fetchColumn();
+    $holidayPost = static function (string $value, int $actor = 1) use ($pdo): bool {
+        $_POST = ['ponto_dia' => '2099-01-01', 'ponto_folga' => $value];
+        return wf_home_ponto_admin_write($pdo, $actor, 81, 'ponto_folga')['ok'];
+    };
+    $assert(!$holidayPost('feriado', 2) && !$holidayPost('feriado', 6), 'Somente o mestre marca feriado');
+    $assert(!$holidayPost('8') && !wf_ponto_set_day_off($pdo, 1, 81, '2099-01-01', false, true), 'Rejeita tipo e estado inconsistentes');
+    $assert($holidayPost('feriado') && $holidayPost('feriado'), 'Aceita feriado futuro e reenvio');
+    $january = wf_ponto_month($pdo, 81, $at('2099-01-01'));
+    $holiday = $calendarDay($january, '2099-01-01');
+    $assert($holiday['day_off'] && $holiday['paid_holiday'] && $holiday['holiday_seconds'] === 28800 && !$holiday['marks'], 'Crédito de 8h sem batidas');
+    $assert($january['month_seconds'] === 28800 && $january['weeks'][0]['seconds'] === 28800 && $holiday['seconds'] === 28800, 'Feriado entra uma vez no dia, semana e mês');
+    $december = wf_ponto_month($pdo, 81, $at('2098-12-31'));
+    $assert($december['month_seconds'] === 0 && $calendarDay($december, '2099-01-01')['seconds'] === 28800, 'Feriado da semana vizinha não entra no outro mês');
+    $assert(wf_ponto_today($pdo, 81, $at('2098-12-31'))['week_seconds'] === 0 && wf_ponto_today($pdo, 81, $at('2099-01-01'))['week_seconds'] === 28800, 'Home computa feriado somente a partir do dia');
+    $assert($holidayPost('1') && wf_ponto_today($pdo, 81, $at('2099-01-01'))['seconds'] === 0, 'Trocar para folga retira o crédito');
+    $assert($holidayPost('feriado') && $holidayPost('0') && !wf_ponto_today($pdo, 81, $at('2099-01-01'))['day_off'], 'Permite trocar e remover feriado futuro');
+    $assert((int) $pdo->query('SELECT count(*) FROM core_ponto_days_off WHERE user_id = 81 AND actor_user_id = 1')->fetchColumn() === 4, 'Histórico de alterações sem duplicar o reenvio');
+    $assert($pdo->query('SELECT count(*) FROM core_ponto_xp_outbox')->fetchColumn() === $outboxBefore, 'Feriado não gera XP');
+    $_POST = [];
+    $assert(wf_ponto_set_day_off($pdo, 1, 82, '2020-07-05', true, true), 'Aceita feriado passado');
+    $assert(!wf_ponto_add_missing($pdo, 1, 82, $at('2020-07-05 08:00'), null), 'Inclusão manual exige desmarcar feriado');
+    $seed(82, true, '2020-07-05 08:00');
+    $assert(wf_ponto_today($pdo, 82, $at('2020-07-05'))['seconds'] === 0, 'Entrada real em aberto suspende crédito');
+    $seed(82, false, '2020-07-05 10:00');
+    $workedHoliday = wf_ponto_today($pdo, 82, $at('2020-07-05'));
+    $assert($workedHoliday['paid_holiday'] && !$workedHoliday['holiday_seconds'] && $workedHoliday['seconds'] === 7200, 'Batidas reais prevalecem sobre crédito sem somar duas vezes');
+    $assert(wf_ponto_set_day_off($pdo, 1, 82, '2020-07-05', false) && !wf_ponto_set_day_off($pdo, 1, 82, '2020-07-05', true, true), 'Permite remover, mas não conceder feriado sobre horas trabalhadas');
+    $assert(wf_ponto_set_day_off($pdo, 1, 82, '2020-07-07', true, true), 'Prepara feriado entre duas batidas');
+    $seed(82, true, '2020-07-06 23:00');
+    $openNight = wf_ponto_today($pdo, 82, $at('2020-07-07'));
+    $assert($openNight['has_work'] && !$openNight['seconds'], 'Entrada aberta no dia anterior suspende o crédito');
+    $assert(wf_ponto_set_day_off($pdo, 1, 82, '2099-01-01', true, true)
+        && wf_ponto_today($pdo, 82, $at('2099-01-01'))['seconds'] === 28800, 'Entrada aberta não impede agendar feriado futuro');
+    $seed(82, false, '2020-07-08 01:00');
+    $overnight = wf_ponto_today($pdo, 82, $at('2020-07-07'));
+    $assert(!$overnight['holiday_seconds'] && $overnight['seconds'] === 86400, 'Jornada atravessando o dia inteiro não acumula crédito');
+
     $pdo->exec("INSERT INTO core_users VALUES (11, 'reclassificar', true, 'user'), (12, 'concorrencia', true, 'user'), (13, 'reclassificar_folga', true, 'user')");
     $seed(11, true, '2020-07-10 08:00');
     $middle = $seed(11, false, '2020-07-10 13:00');

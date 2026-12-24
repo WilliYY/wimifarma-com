@@ -60,7 +60,11 @@ function openDay(day, editNote = false) {
     dialog.querySelector('[data-total]').textContent = day.total;
     const count = day.marks.length;
     const summary = count === 1 ? '1 batida' : count + ' batidas';
-    dialog.querySelector('[data-count]').textContent = day.off ? 'Folga · ' + summary : summary;
+    const hasWork = day.worked;
+    const offSummary = day.holiday
+        ? (hasWork ? 'Feriado · horas das batidas' : 'Feriado remunerado')
+        : 'Folga';
+    dialog.querySelector('[data-count]').textContent = day.off ? offSummary + ' · ' + summary : summary;
     dialog.querySelector('[data-marks]').replaceChildren(...day.marks.map(renderMark));
     const note = dialog.querySelector('[data-note]');
     note.textContent = day.note;
@@ -81,10 +85,17 @@ function openDay(day, editNote = false) {
         add.elements.ponto_dia.value = day.date;
         add.elements.ponto_entrada.setCustomValidity('');
         const off = dialog.querySelector('.ponto-off-form');
-        off.hidden = !day.off && (count > 0 || day.worked);
+        off.hidden = !day.off && hasWork;
         off.elements.ponto_dia.value = day.date;
-        off.elements.ponto_folga.value = day.off ? '0' : '1';
-        off.elements.ponto_folga.querySelector('span').textContent = day.off ? 'Remover folga' : 'Marcar folga';
+        const regular = off.querySelector('[data-off]');
+        const holiday = off.querySelector('[data-holiday]');
+        const isRegular = day.off && !day.holiday;
+        regular.hidden = hasWork && !isRegular;
+        regular.value = isRegular ? '0' : '1';
+        regular.querySelector('span').textContent = isRegular ? 'Remover folga' : 'Marcar folga · 0h';
+        holiday.hidden = hasWork && !day.holiday;
+        holiday.value = day.holiday ? '0' : 'feriado';
+        holiday.querySelector('span').textContent = day.holiday ? 'Remover feriado' : 'Feriado remunerado · 8h';
     }
     dialog.showModal();
     dialog.scrollTop = 0;

@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS core_ponto_days_off (
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
+ALTER TABLE core_ponto_days_off ADD COLUMN IF NOT EXISTS paid_holiday BOOLEAN NOT NULL DEFAULT FALSE CHECK (NOT paid_holiday OR day_off);
+
 CREATE INDEX IF NOT EXISTS core_ponto_days_off_user_day_idx
     ON core_ponto_days_off (user_id, day, id DESC);
 
