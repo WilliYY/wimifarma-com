@@ -8,6 +8,14 @@ Ponte restrita de alertas do Wimifarma BR: contrato, rede e idempotencia em [37 
 
 Este documento registra a primeira estrutura do canal WhatsApp do Miauby. A implementacao inicial cria um backend dedicado em Node.js/TypeScript, com Postgres 17 proprio, webhook para Evolution API ou Meta Cloud API, fila duravel, deduplicacao, allowlist, painel operacional e outbox. O repositorio nasce desligado por padrao; em producao, o canal pode ser ligado por `.env` quando token, cifragem e allowlist estiverem revisados.
 
+## Avisos individuais do Ponto
+
+O serviço WhatsApp cria duas tabelas no seu próprio PostgreSQL. A lista `miauw_whatsapp_ponto_subscriptions` começa vazia. Para ativar, valide no core a conta ativa do colaborador e a conta ativa de login exato `adm`. Confira o mesmo contato permitido, vinculado e com módulo `miauw` em `core_user_whatsapp_links` e `miauw_whatsapp_contacts` com `miauw_whatsapp_contact_modules`. Insira os IDs em `employee_id`, `recipient_id` e `contact_id` na tabela de inscrições. O relógio do banco define `enabled_at`. Desative com `enabled = false`. Ao reativar, renove `enabled_at` com `clock_timestamp()` para ignorar o intervalo desligado.
+
+O processo periódico consulta as batidas originais confirmadas do colaborador desde a ativação, em ordem de ID. Ignora inclusões manuais, registros retirados antes da consulta e alterações posteriores. O contato é individual, com vínculo verificado nos dois bancos e sem redirecionamento. Contato bloqueado ou destinatário de férias não recebe o aviso. A mensagem inclui somente primeiro nome, entrada ou saída e data e hora de São Paulo.
+
+A tabela `miauw_whatsapp_ponto_deliveries` reserva cada `punch_id` antes do envio. `sent` indica aceite do provedor. `blocked` indica impedimento de destino. Em falha antes do envio, pausa ou limite HTTP 429, `retry` aguarda 30 segundos por tentativa, com cinco tentativas no total. `failed` e `uncertain` exigem revisão. Uma reserva interrompida por dez minutos passa para `uncertain`. Confira o histórico no provedor antes de qualquer intervenção para evitar duplicidade. A tabela não armazena telefone nem corpo da mensagem.
+
 ## Texto sem prefixo e migracao OpenAI - 2026-11-06
 
 O padrao agora e `MIAUW_WHATSAPP_REQUIRE_PREFIX=false` e `MIAUW_WHATSAPP_ALLOW_COMMANDS_WITHOUT_PREFIX=true`: contatos autorizados podem conversar e enviar comandos diretamente. O prefixo `miauby` continua aceito. Allowlist, vinculo core, cards, bloqueio de grupos/fromMe, limites, selecoes e confirmacoes existentes continuam sendo aplicados; remover o prefixo nao concede acesso.

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import pg from 'pg';
 import { CASH_CLOSING_NOTIFICATION_SOURCE, resolveAutomationRecipientsForSource } from './cash-closing-recipients.js';
+import { PONTO_ALERT_SCHEMA, processPontoAlerts, type PontoOutcome } from './ponto-alerts.js';
 import { geminiGenerationConfig } from './gemini-generation-config.js';
 import { requestOpenAiResponse, requestOpenAiTranscription, PIX_RECEIPT_RESPONSE_FORMAT } from './openai-provider.js';
 import {
@@ -2201,6 +2202,7 @@ function isMissingPrefixHelpOnly(row?: QueueRow): boolean {
 async function ensureSchema(): Promise<void> {
   await pgPool.query(COMMERCE_SCHEMA);
   await pgPool.query(PIX_RECEIPT_IDENTITY_SCHEMA);
+  await pgPool.query(PONTO_ALERT_SCHEMA);
   await pgPool.query(`
     CREATE TABLE IF NOT EXISTS miauw_whatsapp_contacts (
       id UUID PRIMARY KEY,
@@ -12205,7 +12207,7 @@ async function blockAutomaticRecipientIfVacation(
   }
 }
 
-async function automationRecipients(moduleKey = 'miauw'): Promise<AutomationRecipient[]> {
+async function automationRecipients(moduleKey = 'miauw', contactId: string | null = null): Promise<AutomationRecipient[]> {
   const protectedAliasHashes = recipientAliasSourceHashList();
   const result = await pgPool.query<{
     contact_id: string;
@@ -12228,9 +12230,10 @@ async function automationRecipients(moduleKey = 'miauw'): Promise<AutomationReci
         AND m.module_key = $1
         AND c.phone_ciphertext <> ''
         AND ($2::text[] = ARRAY[]::text[] OR c.phone_hash::text <> ALL($2::text[]))
+        AND ($3::uuid IS NULL OR c.id = $3)
       ORDER BY display_name
       LIMIT 20`,
-    [moduleKey, protectedAliasHashes],
+    [moduleKey, protectedAliasHashes, contactId],
   );
 
   const recipients: AutomationRecipient[] = [];
@@ -12238,7 +12241,9 @@ async function automationRecipients(moduleKey = 'miauw'): Promise<AutomationReci
   for (const row of result.rows) {
     let phone = '';
     try {
-      phone = applyRecipientAlias(decryptText(row.phone_ciphertext));
+      const original = decryptText(row.phone_ciphertext);
+      phone = applyRecipientAlias(original);
+      if (contactId && normalizePhone(phone) !== normalizePhone(original)) continue;
     } catch {
       phone = '';
     }
@@ -12255,6 +12260,36 @@ async function automationRecipients(moduleKey = 'miauw'): Promise<AutomationReci
     });
   }
   return recipients;
+}
+
+// This route is deliberately separate from module-wide automation notifications.
+async function deliverPontoAlert(recipientId: number, contactId: string, message: string): Promise<PontoOutcome> {
+  let sending = false;
+  try {
+    if (WHATSAPP_PROVIDER === 'evolution' && (await evolutionConnectionStatusCheck()).check.status !== 'ok') return 'retry';
+    const [contact] = await automationRecipients('miauw', contactId);
+    if (!contact || contact.contactId !== contactId || contact.linkedUserId !== recipientId
+        || !await phoneAllowed(contact.phone) || (await loadVacationState(recipientId))?.onVacation) return 'blocked';
+    sending = true;
+    await sendProviderText(contact.phone, message, defaultInstanceName());
+    return 'sent';
+  } catch (error) {
+    if (!sending || error instanceof ProviderPausedError) return 'retry';
+    if (error instanceof ProviderHttpError && error.statusCode === 429) return 'retry';
+    if (error instanceof ProviderHttpError && error.statusCode >= 400 && error.statusCode < 500) return 'failed';
+    return 'uncertain';
+  }
+}
+
+let processingPontoAlerts = false;
+async function checkPontoAlerts(): Promise<void> {
+  if (processingPontoAlerts || !ENABLED || providerPauseRemainingMs() > 0 || !publicStatus().transport_configured) return;
+  processingPontoAlerts = true;
+  try {
+    await processPontoAlerts(pgPool, corePgPool, deliverPontoAlert);
+  } finally {
+    processingPontoAlerts = false;
+  }
 }
 
 async function automationNotificationRecipients(source: string, moduleKey: string): Promise<AutomationRecipient[]> {
@@ -19872,6 +19907,9 @@ async function main(): Promise<void> {
   });
   setInterval(() => {
     processQueue(WORKER_BATCH_SIZE).catch((error) => console.error(safeError(error)));
+  }, WORKER_INTERVAL_MS).unref();
+  setInterval(() => {
+    checkPontoAlerts().catch(() => console.error('ponto_alert_check_failed'));
   }, WORKER_INTERVAL_MS).unref();
   setInterval(() => {
     runVacationNoticeCheck(false).catch((error) => console.error(safeError(error)));

@@ -6,6 +6,10 @@ O atalho Ponto aparece ao lado do cartão do perfil na Home. O botão alterna en
 
 Cada batida precisa ocorrer em um segundo diferente da anterior. Se a Home ou o calendário receberem uma segunda batida no mesmo segundo, o servidor preserva a primeira, mantém a jornada no estado anterior à tentativa e não gera XP extra.
 
+## Avisos ao administrador
+
+O Miauby pode avisar o administrador pelo WhatsApp a cada entrada e saída de uma pessoa selecionada, inclusive nas pausas. O aviso leva primeiro nome, tipo, data e hora da batida no fuso da farmácia. O serviço de mensagens consulta apenas registros já confirmados. Uma indisponibilidade do WhatsApp não impede bater ponto nem interfere no XP. Inclusões e ajustes do administrador, retiradas, folgas e feriados não disparam avisos. Veja a [configuração do Miauby](21-miauby-whatsapp.md#avisos-individuais-do-ponto).
+
 ## Calendário
 
 O botão de entrada e saída ocupa mais espaço na Home e usa a largura do cartão no celular. O atalho para abrir o calendário fica separado do botão de registrar a batida.

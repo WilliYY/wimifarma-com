@@ -34,6 +34,7 @@ O workflow roda para pull requests e pushes em `main`, com acesso somente de lei
 
 ## Destinatario exclusivo do caixa - 2026-11-05
 
+- Para o Ponto, execute `npm test --prefix apps/miauw-whatsapp` e confira em PostgreSQL isolado o corte de ativação, a seleção de conta e contato, entradas e saídas reais, exclusão de inclusões manuais e retiradas, reserva concorrente por batida, espera entre tentativas e retorno incerto. Use um provedor simulado. Em produção, confira o vínculo, a inscrição e o estado do canal sem bater ponto nem disparar testes.
 - `npm test --prefix apps/miauw-whatsapp` inclui a politica de destinatarios de caixa: entre varios contatos Financeiro, somente o usuario core configurado e elegivel. Configuracao ausente/invalida, conta inativa e contato inelegivel precisam resultar em lista vazia.
 - Conferir que envio real, os dois dry-runs e as listas do painel/catalogo compartilham a selecao, enquanto OCR Pix, Pedidos e Tarefas mantem suas listas anteriores.
 - Depois do deploy, executar o endpoint de fechamento com `dry_run=true` e confirmar um unico destinatario correspondente ao contato escolhido, sem mensagem de teste ou escrita financeira. Validar tambem a configuracao efetiva no processo e a Home/health.
