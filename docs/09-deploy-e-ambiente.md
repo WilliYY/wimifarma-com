@@ -1,5 +1,9 @@
 # 09 - Deploy e ambiente
 
+## Tarefas rápidas da Home
+
+Confira os vínculos e o índice único do XP e aplique `ops/postgres/home-tasks.sql` no banco do core antes de atualizar a Home. Após o preflight de credenciais, publique a versão correspondente do `wimifarma-xp-app`. Preserve os dados em caso de reversão. Consulte [implantação e validação](41-tarefas-home.md#implantação).
+
 ## PostgreSQL 19 da Cotação
 
 Apenas o banco `wimifarma-cotacao-db` usa `postgres:19-alpine`. O Compose monta `./cotacao-data/pg19` em `/var/lib/postgresql`, com dados em `19/docker`. O diretório precisa existir. Essa verificação evita abrir uma planilha vazia numa instalação anterior. Em instalação nova, crie o diretório vazio com acesso para o usuário postgres da imagem. Para migrar, siga estas etapas.

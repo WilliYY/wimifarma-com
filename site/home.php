@@ -128,7 +128,7 @@ function wf_home_core_pdo(): ?PDO
     }
 }
 
-function wf_home_core_user_identity(string $username, ?bool &$unavailable = null): ?array
+function wf_home_core_user_identity(string $username, ?bool &$unavailable = null, ?PDO $pdo = null): ?array
 {
     $unavailable = false;
     $username = wf_home_normalize_core_username($username);
@@ -136,7 +136,7 @@ function wf_home_core_user_identity(string $username, ?bool &$unavailable = null
         return null;
     }
 
-    $pdo = wf_home_core_pdo();
+    $pdo ??= wf_home_core_pdo();
     if (!$pdo) {
         $unavailable = true;
         return null;
@@ -760,6 +760,12 @@ wf_home_start_session();
 
 if (!isset($_SESSION['wf_home_csrf']) || !is_string($_SESSION['wf_home_csrf'])) {
     $_SESSION['wf_home_csrf'] = bin2hex(random_bytes(16));
+}
+
+// Fetches for the shared list must not consume form feedback or count as Home visits.
+if (($_GET['tarefas_rapidas'] ?? null) === '1') {
+    require_once __DIR__ . '/home-tasks-controller.php';
+    wf_home_tasks_dispatch();
 }
 
 $homeRefresh = $_SERVER['REQUEST_METHOD'] === 'HEAD' && isset($_SERVER['HTTP_X_WF_HOME_SESSION']);
@@ -2442,6 +2448,8 @@ $modules = array_values(array_filter(
 ));
 $homeCanUseMiauw = (bool) ($homeModulePermissions['miauw'] ?? true);
 $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
+require_once __DIR__ . '/home-tasks.php';
+$homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
 ?>
 <!doctype html>
 <html lang="pt-BR">
@@ -2452,6 +2460,10 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
     <?php if ($homePonto !== null): ?>
         <link rel="stylesheet" href="/ponto.css?v=11">
         <script src="/ponto.js?v=10" type="module"></script>
+    <?php endif; ?>
+    <?php if ($homeShowTasks): ?>
+        <link rel="stylesheet" href="/assets/home-tasks.css?v=1">
+        <script src="/assets/home-tasks.js?v=1" defer></script>
     <?php endif; ?>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
     <link rel="preload" as="image" type="image/svg+xml" fetchpriority="high" href="<?php echo wf_home_e($homeLogoUrl); ?>">
@@ -3737,6 +3749,13 @@ $homeCanUseXp = (bool) ($homeModulePermissions['xp'] ?? true);
                     </a>
                 <?php endforeach; ?>
             </section>
+            <?php if ($homeShowTasks): ?>
+                <?php
+                $homeTasksCsrf = $_SESSION['wf_home_csrf'];
+                $homeTasksUserId = (int) $homeUserIdentity['id'];
+                require __DIR__ . '/home-tasks-view.php';
+                ?>
+            <?php endif; ?>
         </div>
     </main>
 </div>

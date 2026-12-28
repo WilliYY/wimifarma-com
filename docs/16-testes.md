@@ -9,6 +9,8 @@
 
 ## Home, XP e Cotação
 
+- Execute `php scripts/test-home-tasks.php` com `PONTO_TEST_DSN`, `PONTO_TEST_USER` e `PONTO_TEST_PASSWORD` de um PostgreSQL descartável. A suíte usa duas conexões de teste e tabelas temporárias. Rode também `node --check site/assets/home-tasks.js` e `node --test scripts/test-xp-writes.cjs`. Confira a [validação no navegador](41-tarefas-home.md#validação) com contas fictícias.
+
 - Em uma cópia isolada, rode `php -S 127.0.0.1:18712 -t site` e `php scripts/test-home-idle.php`. O teste envia oito formulários expirados e verifica 303, aviso único e F5. Para a sessão de dez horas, use `WF_TEST_HOME_ISOLATED=1` no cliente CLI, a mesma pasta temporária do servidor e um core de teste com a conta fictícia ativa `idle_test`. Configure um segredo SSO descartável no servidor. Nunca use sessões ou dados de produção nesse teste.
 - Rode `node --test scripts/test-cotacao-session-socket.cjs scripts/test-cotacao-tab-session.cjs` para validar erro transitório do SSO, recusa real de sessão, cache e reconexão sem reenvio de edições.
 

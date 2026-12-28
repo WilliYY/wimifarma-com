@@ -50,6 +50,14 @@ foreach (['ponto_bater', 'ponto_desfazer', 'ponto_observacao', 'ponto_ajustar', 
         throw new RuntimeException("F5 repetiu o aviso de $action.");
     }
 }
+$taskPath = '/home.php?tarefas_rapidas=1&user_id=2';
+foreach ([null, ['action' => 'create', 'user_id' => '2']] as $form) {
+    [$status, $body] = request_home($form, $taskPath);
+    $result = json_decode($body, true, 8, JSON_THROW_ON_ERROR);
+    if ($status !== 401 || ($result['ok'] ?? null) !== false || isset($result['tasks'])) {
+        throw new RuntimeException('Tarefas sem sessão devem retornar 401 JSON.');
+    }
+}
 if (getenv('WF_TEST_HOME_ISOLATED') === '1') {
     // Simulate a previously authenticated tab on the old PHP storage, without user data.
     session_name('WFHOME');
@@ -64,6 +72,13 @@ if (getenv('WF_TEST_HOME_ISOLATED') === '1') {
         throw new RuntimeException("Falha ao migrar sessão após 10 horas e renovar o acesso dos módulos ($status).");
     }
     $current = $cookie;
+    foreach ([null, ['action' => 'edit', 'user_id' => '2', 'csrf' => 'expirado']] as $form) {
+        [$status, $body] = request_home($form, $taskPath);
+        $result = json_decode($body, true, 8, JSON_THROW_ON_ERROR);
+        if ($status !== 403 || ($result['ok'] ?? null) !== false || isset($result['tasks'])) {
+            throw new RuntimeException('Tarefas devem recusar outra conta ou CSRF inválido.');
+        }
+    }
     [$status, , $headers] = request_home(null, '/home.php', 'outra-aba');
     if ($status !== 401 || preg_grep('/^Set-Cookie: WFHOME_SSO=/', $headers)) {
         throw new RuntimeException('Uma aba antiga conseguiu renovar o acesso.');
@@ -73,7 +88,8 @@ if (getenv('WF_TEST_HOME_ISOLATED') === '1') {
         throw new RuntimeException('O Ponto aceitou uma página antiga ou deixou o POST no navegador.');
     }
     [$status, $body] = request_home();
-    if ($status !== 200 || !str_contains($body, 'O Ponto não foi alterado') || !str_contains($body, 'data-wf-home-user-login="idle_test"')) {
+    if ($status !== 200 || !str_contains($body, 'O Ponto não foi alterado') || !str_contains($body, 'data-wf-home-user-login="idle_test"')
+        || str_contains($body, 'id="wf-tasks"') || str_contains($body, 'home-tasks.js')) {
         throw new RuntimeException("Falha na volta à Home depois de um formulário antigo ($status).");
     }
     request_home(null, '/home.php?sair=1');

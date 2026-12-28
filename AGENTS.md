@@ -46,6 +46,8 @@ Para tarefas de arquitetura, banco, APIs, autenticacao, permissoes, seguranca, d
 
 ## Contexto atual
 
+- As [tarefas rápidas da Home](docs/41-tarefas-home.md) são uma lista compartilhada apenas pelo mestre e pelo colaborador designado, com identidade ativa conferida por ID e login. Preserve os cartões e permissões do módulo Tarefa separado. Aplique `ops/postgres/home-tasks.sql` no core antes do PHP. Apenas a criação pelo mestre enfileira +200 XP para o colaborador. Use `source='home_task'` e o ID da tarefa, sem movimentar vendas. Edição exige revisão atual e conclusão preserva o histórico. Não copie o texto para o XP ou a auditoria.
+
 - O backup diário do VPS é replicado no Windows pela tarefa `Wimifarma-Backup-Bancos-D`, com chave de recuperação mantida fora do disco D. Preserve a verificação dos 15 bancos antes da cópia e da integridade do arquivo recuperado antes da publicação. Não versionar configurações locais nem credenciais. Consulte `docs/09-deploy-e-ambiente.md`.
 - O painel Miauby Whats exige SSO da Home e conta ativa revalidada a cada requisição. A permissão individual mostra indicadores agregados. Apenas o mestre `adm` e o perfil `admin` administram contatos e automações. Não reativar login próprio nem expor configurações no diagnóstico público. O logout usa CSRF e sai pela Home.
 - No Miauby, valide canal, usuário, conversa e sessão na resposta de memória. Resumos persistentes não carregam seleções, perguntas ou confirmações pendentes. Perguntas e recusas não autorizam ações. Preserve os contratos de áudio, Pix e Cotação em `docs/35-miauby-interpretacao-global.md` e `docs/36-miauby-memoria-conversacional.md`.

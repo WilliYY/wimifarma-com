@@ -1,5 +1,7 @@
 # 02 - Banco de dados
 
+O core mantém `core_home_tasks`, `core_home_task_events` e `core_home_task_xp_outbox` para as [tarefas rápidas da Home](41-tarefas-home.md). A migração aditiva fica em `ops/postgres/home-tasks.sql`. O XP usa o índice único existente em `xp_sales(source, source_entity_id)` com a origem `home_task`.
+
 No Postgres do Miauby WhatsApp, `miauw_whatsapp_pix_receipt_identity_aliases` associa o hash do arquivo e o ID Pix normalizado e protegido à mesma chave idempotente do Financeiro. A reserva usa bloqueios transacionais em ordem estável; ocorre antes de chamar o Financeiro e guarda valor e data para detectar leituras conflitantes. Não guarda o arquivo, o nome do pagador ou o texto bruto.
 
 ## O que esta parte do sistema faz

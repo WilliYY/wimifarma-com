@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '..');
 const ts = require(path.join(root, 'apps/xp/node_modules/typescript'));
 const source = fs.readFileSync(path.join(root, 'apps/xp/src/server.ts'), 'utf8');
 const ast = ts.createSourceFile('server.ts', source, ts.ScriptTarget.Latest, true);
-const names = ['auditPg', 'createSale', 'deleteSale', 'deactivateEmployee', 'syncCoreUsersFromXpEmployee'];
+const names = ['auditPg', 'createSale', 'deleteSale', 'deactivateEmployee', 'syncCoreUsersFromXpEmployee', 'renderRecent'];
 const functions = ast.statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text));
 assert.equal(functions.length, names.length);
 const compiled = ts.transpileModule(functions.map(node => node.getText(ast)).join('\n'), {
@@ -41,7 +41,8 @@ function harness(options = {}) {
         return { rows: [sale] };
       }
       if (sql.includes('UPDATE xp_sales')) {
-        const sale = state.sales.find(row => Number(row.id) === args[1] && !row.deleted_at);
+        const sale = state.sales.find(row => Number(row.id) === args[1] && !row.deleted_at
+          && !sql.includes(`source IS DISTINCT FROM '${row.source}'`));
         if (sale) sale.deleted_at = 'cancelled';
         return { rows: sale ? [sale] : [] };
       }
@@ -64,11 +65,25 @@ function harness(options = {}) {
     cleanText: (value, length) => String(value ?? '').trim().slice(0, length),
     validateSaleDate: value => String(value), moneyToCents: value => Math.round(Number(value) * 100),
     salesToPoints: value => value / 100, centsToMoney: String, formatNumber: String,
+    brDate: String, e: String, csrfField: () => '',
     console: { warn() {} },
   });
   vm.runInContext(compiled, context);
   return { context, calls, state };
 }
+
+test('task and punch rewards have an origin and cannot be cancelled as sales', async () => {
+  for (const [origin, label] of [['home_task', 'Tarefa da Home'], ['ponto_punch', 'Ponto']]) {
+    const { context, state } = harness();
+    state.sales.push({ id: '1', source: origin, xp_points: 200 });
+    const html = context.renderRecent({}, state.sales);
+    assert.ok(html.includes(label));
+    assert.doesNotMatch(html, /delete_sale/);
+    await assert.rejects(context.deleteSale(1, 3), /nao encontrado/);
+    assert.equal(state.sales[0].deleted_at, undefined);
+    assert.equal(state.audits.length, 0);
+  }
+});
 
 test('manual sale replay returns original sale and audit; changed payload is rejected', async () => {
   const { context, calls, state } = harness();
