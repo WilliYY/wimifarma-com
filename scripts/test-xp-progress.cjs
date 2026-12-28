@@ -11,7 +11,8 @@ function harness(service) {
   const ast = ts.createSourceFile('server.ts', source, ts.ScriptTarget.Latest, true);
   const names = new Set(['requiredForNextLevel', 'progressFromTotal', 'linkedXpProfile', 'currentMonthBounds',
     'xpLinkForUser', 'linkedXpEmployeeId', 'listEmployees', 'monthContext', 'todayDate', 'levelTrackBounds',
-    'numeric', 'cleanText']);
+    'numeric', 'cleanText', 'renderTrail', 'renderAvatar', 'employeeInitials', 'formatNumber', 'formatPercent',
+    'summary', 'e', 'renderMain']);
   const code = ast.statements.filter(node => {
     if (ts.isFunctionDeclaration(node)) return names.has(node.name?.text);
     return ts.isVariableStatement(node) && /^const XP_(FIRST_LEVEL_REQUIREMENT|MAX_LEVEL|TRACK_\w+|ADMIN_SYSTEM_KEY) =/.test(node.getText(ast));
@@ -29,6 +30,7 @@ function harness(service) {
       return { rows: state.link ? [{ xp_employee_id: state.link, xp_employee_name: 'Perfil' }] : [] };
     } },
     pgPool: xp, xpPgPool: xp, xpPhotoUrl: () => '', photoUrl: () => '',
+    BASE_PATH: '/xp', managerCanManage: () => false,
   });
   vm.runInContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
   return { context, state, calls };
@@ -48,7 +50,20 @@ async function queries() {
   return trail.calls;
 }
 
-if (process.argv.includes('--sql')) {
+function previewTrail(first = 0, total = 243484) {
+  const api = xp.context;
+  const employees = [total, 4550].map((points, i) => ({
+    id: i + 1, rank: i + 1, name: i ? 'Alex Teste' : 'Rafa Silva', month_amount_cents: 0,
+    total_xp: points, month_xp: i ? 0 : 2600, progress: api.progressFromTotal(points),
+  }));
+  const [start, end] = api.levelTrackBounds([employees[0]], first);
+  const trail = api.renderTrail(employees, '2026-12', 1, 1, start, end, 'preview');
+  return api.renderMain({}, {}, { employees, context: { month: '2026-12' }, activeTab: 'trilha', trail });
+}
+
+if (process.argv.includes('--html')) {
+  process.stdout.write(previewTrail(Number(process.argv[process.argv.indexOf('--html') + 1])));
+} else if (process.argv.includes('--sql')) {
   // Pipe to psql -X -v ON_ERROR_STOP=1 on a disposable PostgreSQL database.
   queries().then(([list, card]) => {
     const bind = (query, id) => query.sql.replace(/\$(\d+)/g, (_, n) => {
@@ -86,6 +101,42 @@ ROLLBACK;`);
   });
 } else {
   const { test } = require('node:test');
+  test('the continuous map has 100 ordered goals, 5 regions and 20 distinct landmarks', () => {
+    const html = previewTrail();
+    const stops = [...html.matchAll(/data-xp-level="(\d+)" data-threshold="(\d+)"/g)];
+    assert.equal(stops.length, 100);
+    assert.equal((html.match(/data-xp-track/g) || []).length, 5);
+    let threshold = 0;
+    const marks = new Set();
+    for (const [i, [, level, value]] of stops.entries()) {
+      assert.equal(Number(level), i + 1);
+      assert.equal(Number(value), threshold);
+      assert.equal(xp.context.progressFromTotal(threshold).level, i + 1);
+      threshold += xp.context.requiredForNextLevel(i + 1);
+      const stop = html.slice(stops[i].index, html.indexOf('</button>', stops[i].index));
+      const name = stop.match(/data-landmark="([^"]+)"/)?.[1];
+      assert.equal(Boolean(name), (i + 1) % 5 === 0);
+      if (name) {
+        assert.ok(stop.includes('#m' + level + '"'));
+        marks.add(name);
+      }
+    }
+    assert.equal(marks.size, 20);
+    for (const sprite of ['tesouros', 'marcos']) {
+      const svg = fs.readFileSync(path.join(root, 'site/xp/assets', sprite + '.svg'), 'utf8');
+      const ids = new Set([...svg.matchAll(/<symbol id="([^"]+)"/g)].map(match => match[1]));
+      const refs = [...html.matchAll(/assets\/(\w+)\.svg\?v=\d+#([\w-]+)/g)].filter(match => match[1] === sprite);
+      assert.ok(refs.length > 0);
+      for (const ref of refs) assert.ok(ids.has(ref[2]), 'Missing symbol ' + ref[2]);
+    }
+    assert.ok(html.includes('Coroa de campeão'));
+    assert.ok(previewTrail(41).includes('data-xp-level="1"'));
+    assert.ok(previewTrail(0, threshold - 1).includes('data-xp-level="100"'));
+    assert.ok(previewTrail(0, threshold).includes('data-xp-level="101"'));
+    assert.equal((previewTrail(101).match(/data-xp-level=/g) || []).length, 20);
+    assert.equal((previewTrail(10000).match(/data-xp-level=/g) || []).length, 20);
+  });
+
   test('thresholds reset the bar and never show 100% early on either profile route', () => {
     let start = 0;
     for (const [i, required] of [30000, 44000, 70994, 106854].entries()) {

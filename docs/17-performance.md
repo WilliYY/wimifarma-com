@@ -4,7 +4,7 @@ Na Cotação, o ajuste de altura agrupa a leitura das medidas das células antes
 
 Na Home autenticada, as dimensões das figuras são medidas ao carregar e ao redimensionar. O movimento usa `transform`, com pausa da animação e do vídeo fora da aba ou com movimento reduzido. O perfil evita redesenhar dados iguais e suspende consultas com a aba oculta. A moldura do cartão XP usa CSS.
 
-Na [trilha XP](42-xp.md), a grade responsiva limita a visualização a 20 níveis. Os SVGs `vale` e `marcos` somam 4.925 bytes no disco. A arte anterior somava 1.950.401 bytes em cinco arquivos. A comparação exclui compressão HTTP, estilos, scripts e fotos. As miniaturas usam WebP de até 192 px. A foto inteira só é solicitada ao ampliar. Sem mudança, a atualização da trilha retorna 204. O histórico administrativo fica fora da consulta da trilha e a preparação do perfil ADM ocorre na inicialização quando necessária.
+Na [trilha XP](42-xp.md), os 100 níveis usam cinco fundos SVG e dois arquivos de símbolos compartilhados. O navegador lê as medidas das cinco regiões antes de reposicionar os níveis e redesenhar as rotas. A navegação por região usa âncoras da própria página. As miniaturas usam WebP de até 192 px. A foto inteira só é solicitada ao ampliar. Sem mudança, a atualização da trilha retorna 204. O histórico administrativo fica fora da consulta da trilha e a preparação do perfil ADM ocorre na inicialização quando necessária.
 
 ## O que esta parte do sistema faz
 
@@ -241,7 +241,7 @@ Servicos:
 - Aumentar recursos sem medir pode mascarar problema de plugin.
 - Animacoes da home nao devem bloquear clique nos cards nem cobrir permanentemente os acessos.
 - Assets SVG grandes do XP, especialmente elementos vindos do Canva, devem ser observados no VPS; se a trilha ficar lenta, otimizar/exportar versoes menores antes de adicionar mais animacoes.
-- A trilha XP deve renderizar uma janela curta de niveis: base 1 a 20 no inicio e, quando a equipe passar disso, uma janela em torno do nivel mais alto. Para niveis 50+, evitar renderizar todos os niveis anteriores; preferir janela deslizante, agrupamento de avatares por nivel e resumo clicavel separado. Se o gargalo persistir, otimizar os SVGs grandes ou trocar blocos repetidos por assets raster/sprite mais leves.
+- A trilha carrega os níveis 1 a 100 juntos. Acima do 100, carregue somente um grupo de 20 por vez para evitar a criação de milhares de elementos.
 - O XP usa indices em `xp_sales (deleted_at, employee_id, sale_date)` e `xp_sales (deleted_at, sale_date)` para reduzir custo das agregacoes de vendas ativas por funcionario/mes no Postgres. Se o volume crescer para muitos anos de vendas, considerar uma tabela de totais mensais por funcionario em vez de recalcular todo historico a cada carregamento.
 
 ## Pendencias

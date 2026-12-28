@@ -11,7 +11,40 @@
       <path d="m28 30 6-2m10 10 6-2m4-8 5 2" stroke="#44ac57" stroke-width="3"/>
     </g>
   </defs>
+  <symbol id="platform" viewBox="0 0 96 88">
+    <use href="#isle"/>
+  </symbol>
+  <symbol id="costa" viewBox="0 0 96 88">
+    <use href="#isle"/>
+    <g stroke="#164464" stroke-linejoin="round" stroke-width="2.5">
+      <path fill="#ed9c50" d="m44 35 4-13-4-10 5-1 6 11-4 14z"/>
+      <path fill="#7dec50" d="M46 12Q35 3 26 16l9-1-5 9 16-9 14 8-4-9 9 1Q58 4 48 12l4-10-8 4z"/>
+    </g>
+  </symbol>
+  <symbol id="dunas" viewBox="0 0 96 88">
+    <use href="#isle"/>
+    <path fill="#5acc77" stroke="#144748" stroke-width="2.6" stroke-linejoin="round" d="M43 37V26h-7l-5-5v-9h6v7h6V5l4-3 4 3v17h6v-8h6v10l-5 5h-7v8z"/>
+    <path stroke="#ccf69a" stroke-width="2" d="M47 9v19"/>
+  </symbol>
+  <symbol id="geada" viewBox="0 0 96 88">
+    <use href="#isle"/>
+    <g stroke="#195467" stroke-width="2.4" stroke-linejoin="round">
+      <path fill="#a0ffb2" d="m48 39-14-9-1-12 10 5 3-13 6-8 5 9-4 15 10-8 1 10z"/>
+      <path fill="#49c584" d="m52 3-4 35-6-14 5-13z"/>
+    </g>
+  </symbol>
+  <symbol id="cosmos" viewBox="0 0 96 88">
+    <use href="#isle"/>
+    <g stroke="#16364b" stroke-width="2.4" stroke-linejoin="round">
+      <circle cx="49" cy="21" r="14" fill="#7dea80"/>
+      <path fill="#fff3a5" d="m27 31 9-11v7l23-9 8-6 4 1-6 9-22 10z"/>
+    </g>
+    <path d="M44 14h5" stroke="#e2fbff" stroke-width="4"/>
+  </symbol>
   <symbol id="block" viewBox="0 0 96 88">
+    <use href="#vale"/>
+  </symbol>
+  <symbol id="vale" viewBox="0 0 96 88">
     <use href="#isle"/>
     <g stroke="#185968" stroke-width="2" stroke-linejoin="round">
       <path fill="#2e9950" d="m52 32 3-6h-3l6-8h-4l7-12 8 12h-4l6 8h-4l2 6z"/>

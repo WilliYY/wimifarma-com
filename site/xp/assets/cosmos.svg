@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 480" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#100e43"/><stop offset=".46" stop-color="#3d268a"/>
+      <stop offset=".81" stop-color="#8647b3"/><stop offset="1" stop-color="#ff8599"/>
+    </linearGradient>
+    <radialGradient id="nebula">
+      <stop stop-color="#f991db" stop-opacity=".65"/><stop offset=".54" stop-color="#b255d9" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#914cd1" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gas" x2="0" y2="1">
+      <stop stop-color="#ffe498"/><stop offset=".51" stop-color="#ff8587"/><stop offset="1" stop-color="#8f328e"/>
+    </linearGradient>
+    <linearGradient id="moon" x2=".74" y2="1">
+      <stop stop-color="#a6fffb"/><stop offset=".57" stop-color="#628def"/><stop offset="1" stop-color="#5431b2"/>
+    </linearGradient>
+    <path id="star" d="M-2-10h4v6h2v2h6v4H4v2H2v6h-4V4h-2V2h-6v-4h6v-2h2Z"/>
+    <path id="dust" d="M0 0h3v3H0Zm54 8h2v2h-2Zm-34 47h4v4h-4Zm44 43h2v2h-2Zm16-37h4v4h-4Zm97-49h4v4h-4Zm-64 17h3v3h-3Zm-15 68h3v3h-3Zm51-33h3v3h-3Zm22 39h3v3h-3Zm39-7h2v2h-2Zm-15-61h3v3h-3Z"/>
+    <g id="stars" fill="#d5edff">
+      <use href="#dust"/><use href="#dust" x="219" y="17"/><use href="#dust" x="445" y="-15"/>
+      <use href="#dust" x="662" y="3"/><use href="#dust" x="874" y="-7"/><use href="#dust" x="1083" y="20"/>
+    </g>
+    <g id="rock">
+      <path fill="#442877" d="M0 13 17 0l26 3 7 17-16 17-26-5Z"/>
+      <path fill="#a16ed7" d="M0 13 17 0l26 3-13 8-17 6Z"/>
+      <path fill="#6b43ad" d="m0 13 13 4 12 17-17-2Z"/>
+      <path fill="#241856" d="m37 22 13-2-16 17-9-3Z"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1200v480H0Z"/>
+  <ellipse cx="602" cy="182" rx="680" ry="124" fill="url(#nebula)" transform="rotate(-16 602 182)"/>
+  <path fill="#baa1ff" opacity=".1" d="m0 398 203-94 170-63 106-25 192-80 190-54 187-82h152v48l-180 27-159 57-223 45-161 80-184 53L0 463Z"/>
+  <use href="#stars" y="29"/><use href="#stars" transform="translate(1200 253) rotate(180)"/>
+  <use href="#stars" x="-39" y="267" opacity=".68"/>
+  <g fill="#fff5bd">
+    <use href="#star" x="312" y="109"/><use href="#star" x="68" y="226"/>
+    <use href="#star" x="611" y="168"/><use href="#star" x="853" y="88"/>
+    <use href="#star" x="1095" y="267"/>
+  </g>
+  <g fill="#94faff">
+    <use href="#star" x="400" y="279"/><use href="#star" x="545" y="77"/>
+    <use href="#star" x="793" y="229"/><use href="#star" x="1133" y="127"/>
+  </g>
+  <g transform="translate(190 170) rotate(-21)">
+    <ellipse rx="131" ry="23" fill="none" stroke="#b68eff" stroke-width="14"/>
+    <circle r="77" fill="url(#gas)"/>
+    <path fill="#ffd18b" d="M-70-32H70l4 9H-74ZM-77-7H77v6H-77Z"/>
+    <path fill="#c24889" d="M-76 12H76l-3 12H-73Zm10 28H66l-5 6H-61Z"/>
+    <path fill="#631b83" opacity=".4" d="M12-76A77 77 0 0 1 0 77 77 77 0 0 1-63 44 91 91 0 0 0 12-76Z"/>
+    <path fill="none" stroke="#ffdc9f" stroke-width="14" d="M-131 0a131 23 0 0 0 262 0"/>
+    <path fill="none" stroke="#fff9c4" stroke-width="4" d="M-146 0a146 34 0 0 0 292 0"/>
+  </g>
+  <g transform="translate(1010 221)">
+    <circle r="93" fill="#9972ff" opacity=".15"/>
+    <circle r="75" fill="url(#moon)"/>
+    <path fill="#352093" opacity=".36" d="M-62-42A75 75 0 1 0 61-44 71 71 0 0 1-62-42Z"/>
+    <g fill="#4f53c1" opacity=".48">
+      <circle cx="-31" cy="-22" r="13"/><circle cx="-10" cy="-38" r="6"/>
+      <circle cx="22" cy="19" r="18"/><circle cx="47" cy="2" r="8"/>
+    </g>
+  </g>
+  <circle cx="682" cy="105" r="35" fill="url(#moon)"/>
+  <path fill="#30216f" d="M663 76a35 35 0 1 0 51 43 37 37 0 0 1-51-43Z" opacity=".64"/>
+  <path fill="#ffdfd4" opacity=".82" d="m335 184 122-68-118 74Zm398-36 71-40-68 44Z"/>
+  <use href="#rock" transform="translate(34 276) rotate(-14) scale(1.8)"/>
+  <use href="#rock" transform="translate(1103 257) rotate(13) scale(.47)"/>
+  <use href="#rock" transform="translate(1113 317) rotate(-9) scale(1.8)"/>
+  <use href="#rock" transform="translate(470 310) rotate(27) scale(.68)"/>
+  <use href="#rock" transform="translate(729 331) rotate(-18) scale(.62)"/>
+  <path fill="#703697" d="M0 378 105 324l73 33 70-22 152 68 121-30 110 42 116-25 115-74 99 32 131-14 108 63v83H0Z"/>
+  <path fill="#ce74c0" d="m0 352 168 22 121 49 87-21 131 47 189-21 136-47 79 12 148-35 141-39v161H0Z"/>
+  <path fill="#402077" d="m0 360 166 22 123 47 87-21 129 46 195-20 132-46 79 12 148-34 141-40v154H0Z"/>
+  <path fill="#201348" d="M0 351h42v21h41v11h49v14h73v22h31v17h120v16h68v28H0Zm1200 11h-57v19h-35v19h-73v15h-61v21h-73v12h-66v17h-94v15h459Z"/>
+</svg>

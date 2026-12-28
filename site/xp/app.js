@@ -59,35 +59,79 @@
         let pending = false;
         let frame = 0;
 
-        // Arrange the same 20 stops in alternating directions, preserving DOM and keyboard order.
+        const regions = () => Array.from(world.querySelectorAll('.xp-region'));
+        const motion = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+        // Read all region sizes before moving any stops. The direction continues across
+        // borders even on mobile, where each region contains an odd number of rows.
         function positionMap() {
-            const track = get('track');
-            const cols = Number(getComputedStyle(track).getPropertyValue('--columns')) || 10;
-            const nodes = levels();
-            const rows = Math.ceil(nodes.length / cols);
-            const height = track.clientHeight;
-            const width = track.clientWidth;
-            const step = height / rows;
-            const points = [];
+            const tracks = Array.from(world.querySelectorAll('[data-xp-track]'));
+            const cols = Number(getComputedStyle(tracks[0]).getPropertyValue('--columns')) || 10;
+            const sizes = tracks.map(track => ({
+                width: track.clientWidth, height: track.clientHeight, top: track.offsetTop,
+                bottom: track.parentElement.clientHeight - track.offsetTop - track.clientHeight,
+            }));
             const current = Number(selected.dataset.level);
-            nodes.forEach((node, i) => {
-                const row = Math.floor(i / cols);
-                const col = row % 2 ? cols - 1 - i % cols : i % cols;
-                const shift = cols === 10 ? (col % 2 ? 1 : -1) * Math.max(0, step - 130) * .27 : 0;
-                node.style.gridArea = (row + 1) + ' / ' + (col + 1);
-                node.style.transform = 'translateY(' + shift + 'px)';
-                points.push(((col + .5) * width / cols) + ',' + ((row + .5) * step + shift - 10));
+            let rowOffset = 0;
+            tracks.forEach((track, index) => {
+                const { width, height, top, bottom } = sizes[index];
+                const nodes = track.querySelectorAll('[data-xp-level]');
+                const rows = Math.ceil(nodes.length / cols);
+                const step = height / rows;
+                const points = [];
+                nodes.forEach((node, i) => {
+                    const row = Math.floor(i / cols);
+                    const col = (rowOffset + row) % 2 ? cols - 1 - i % cols : i % cols;
+                    const shift = cols === 10 ? (col % 2 ? 1 : -1) * Math.max(0, step - 125) * .25 : 0;
+                    node.style.gridArea = (row + 1) + ' / ' + (col + 1);
+                    node.style.transform = 'translateY(' + shift + 'px)';
+                    const x = (col + .5) * width / cols;
+                    if (i === 0 && index) points.push(x + ',' + (-top - 1));
+                    points.push(x + ',' + ((row + .5) * step + shift - 10));
+                    if (i === nodes.length - 1 && index < tracks.length - 1) points.push(x + ',' + (height + bottom + 1));
+                });
+                rowOffset += rows;
+                const routes = track.querySelectorAll('polyline');
+                const reached = Math.max(0, current - Number(nodes[0].dataset.xpLevel) + 1);
+                const all = points.join(' ');
+                routes[0].setAttribute('points', all);
+                routes[1].setAttribute('points', all);
+                routes[2].setAttribute('points', points.slice(0, reached + (index ? 1 : 0)).join(' '));
             });
-            const routes = track.querySelectorAll('polyline');
-            const reached = Math.max(0, current - Number(nodes[0].dataset.xpLevel) + 1);
-            routes[0].setAttribute('points', points.join(' '));
-            routes[1].setAttribute('points', points.join(' '));
-            routes[2].setAttribute('points', points.slice(0, reached).join(' '));
+            updateNavigation();
         }
+
+        let navigationFrame = 0;
+        function updateNavigation() {
+            navigationFrame = 0;
+            const active = regions().filter(section => section.getBoundingClientRect().top <= innerHeight * .42).pop();
+            world.querySelectorAll('[data-xp-jump]').forEach((link, i) => {
+                const current = active ? link.hash === '#' + active.id : i === 0;
+                if (current) link.setAttribute('aria-current', 'location');
+                else link.removeAttribute('aria-current');
+            });
+        }
+        function queueNavigation() {
+            if (!navigationFrame) navigationFrame = requestAnimationFrame(updateNavigation);
+        }
+        document.addEventListener('scroll', queueNavigation, { passive: true, capture: true });
         const observer = new ResizeObserver(() => {
             cancelAnimationFrame(frame);
             frame = requestAnimationFrame(positionMap);
         });
+
+        function locate(player) {
+            const target = levels().find(node => node.dataset.xpLevel === player.dataset.level);
+            if (!target) return false;
+            select(player);
+            if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
+            target.focus({ preventScroll: true });
+            if (Number(player.dataset.level) <= 10 && innerWidth > 980) {
+                document.body.scrollIntoView({ behavior: motion(), block: 'start' });
+            } else {
+                target.scrollIntoView({ behavior: motion(), block: 'center' });
+            }
+            return true;
+        }
 
         function select(player) {
             selected = player;
@@ -112,10 +156,8 @@
             const bar = world.querySelector('[role=progressbar]');
             bar.style.setProperty('--fill', p.percent + '%');
             bar.setAttribute('aria-valuenow', p.percent);
-            let onMap = false;
             for (const node of levels()) {
                 const level = Number(node.dataset.xpLevel);
-                if (level === current) onMap = true;
                 if (level <= current) node.dataset.state = level === current ? 'current' : 'passed';
                 else delete node.dataset.state;
                 const visitors = node.querySelector('.xp-visitors');
@@ -127,8 +169,7 @@
                     if (rest) visitors.append(rest);
                 }
             }
-            get('return').hidden = world.dataset.viewer === '0' || (id === world.dataset.viewer && onMap);
-            for (const link of world.querySelectorAll('.xp-mapbar nav a')) {
+            for (const link of world.querySelectorAll('.xp-next a')) {
                 const url = new URL(link.href);
                 url.searchParams.set('player', id);
                 link.href = url.href;
@@ -146,7 +187,9 @@
         function showLevel(node) {
             const n = node.dataset.xpLevel;
             const needed = Number(node.dataset.threshold) - Number(selected.dataset.total);
-            const detail = openDetail('Nível ' + n);
+            const mark = node.dataset.landmark;
+            const detail = openDetail('Nível ' + n + (mark ? ' · ' + mark : ''));
+            if (mark) detail.append(node.querySelector('.xp-treasure svg').cloneNode(true));
             const amount = document.createElement('strong');
             amount.textContent = fmt(node.dataset.threshold) + ' XP acumulados';
             const description = document.createElement('p');
@@ -174,12 +217,17 @@
             const players = buttons();
             const current = players.find(b => b.dataset.xpFocusEmployee === world.dataset.selected) || players[0];
             select(current);
-            observer.observe(get('track'));
+            world.querySelectorAll('[data-xp-track]').forEach(track => observer.observe(track));
+            get('return').onclick = event => {
+                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                const own = players.find(b => b.dataset.xpFocusEmployee === world.dataset.viewer);
+                if (own && locate(own)) event.preventDefault();
+            };
             fullscreenLabel();
             get('fullscreen').onclick = async () => {
                 try {
                     if (document.fullscreenElement) await document.exitFullscreen();
-                    else await document.body.requestFullscreen();
+                    else await document.documentElement.requestFullscreen();
                 } catch { get('fullscreen').hidden = true; }
             };
             get('enlarge').onclick = () => {
@@ -196,10 +244,7 @@
             players.forEach(player => {
                 player.onclick = event => {
                     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                    if (!levels().some(node => node.dataset.xpLevel === player.dataset.level)) return;
-                    event.preventDefault();
-                    select(player);
-                    if (world.getBoundingClientRect().top < -40) world.scrollIntoView({ block: 'start' });
+                    if (locate(player)) event.preventDefault();
                 };
             });
         }
@@ -238,6 +283,11 @@
             finally { pending = false; }
         }
         bind();
+        // Links from the former paginated trail still land on the requested stop.
+        const start = Number(new URLSearchParams(location.search).get('start'));
+        if (!location.hash && start > 1 && start <= 100 && Number.isInteger(start)) {
+            world.querySelector('[data-xp-level="' + start + '"]')?.scrollIntoView({ block: 'center' });
+        }
         setInterval(refresh, 60000);
         window.addEventListener('focus', refresh);
         document.addEventListener('visibilitychange', refresh);

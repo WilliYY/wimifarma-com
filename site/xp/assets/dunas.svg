@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 480" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#8e518c"/><stop offset=".32" stop-color="#f57c62"/>
+      <stop offset=".76" stop-color="#ffb854"/><stop offset="1" stop-color="#ffde83"/>
+    </linearGradient>
+    <linearGradient id="sand" x2="0" y2="1">
+      <stop stop-color="#ffb951"/><stop offset="1" stop-color="#d55339"/>
+    </linearGradient>
+    <g id="pyramid">
+      <path fill="#f9b457" d="M0 0 133-163 272 0Z"/>
+      <path fill="#a84741" d="m133-163 139 163H103Z"/>
+      <path fill="#ffde7c" d="m133-163-29 36h22Z"/>
+      <path fill="#db794f" d="m133-163-7 36h38Z"/>
+      <path fill="#ffe288" opacity=".54" d="M89-103h32v5H85ZM58-69h57v4H55Zm-25 32h76v4H30Z"/>
+      <path fill="#c56748" d="M131-110h32v4h-32Zm-7 31h18v4h-18Zm38 20h35v5h-35Zm-12 25h24v5h-24Zm44 7h19v5h-19Z"/>
+      <path fill="#f79442" d="M67-62h15v5H67Zm9 6h12v5H76Zm17-30h12v4H93ZM40-29h25v5H40Z"/>
+    </g>
+    <path id="cloud" d="M0 0h36v-6h28v-9h54v6h44v4h36v5ZM104 10h72v5h-72Z"/>
+    <path id="rock" d="M0 0v-20h11v-22h10v-42h12v-15h22v17h9v47h9v12h16v16h13V0Z"/>
+    <path id="grass" d="M0 0v-8h-8v-10h7v6h6v-16h6v15h5v-8h7v10h-5v11Z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1200v340H0Z"/>
+  <circle cx="331" cy="188" r="128" fill="#ffb967" opacity=".28"/>
+  <circle cx="331" cy="188" r="99" fill="#ffdf88" opacity=".34"/>
+  <circle cx="331" cy="188" r="78" fill="#ffed9c"/>
+  <path fill="#ffa461" d="M247 214h164v5H247Zm7 17h149v8H254Zm9 18h134v14H263Z"/>
+  <g fill="#ffd48d" opacity=".62">
+    <use href="#cloud" x="-12" y="148"/><use href="#cloud" x="371" y="121"/>
+    <use href="#cloud" transform="translate(627 166) scale(.7)"/><use href="#cloud" x="1014" y="88"/>
+    <use href="#cloud" transform="translate(891 199) scale(.56)"/>
+  </g>
+  <path fill="#d37458" d="M0 308v-71h62v12h35v21h57v43h83l108-37h55v-25h12v-33h45v14h18v32h55v45h306v-42h78v-13h40v-21h25v-18h36v48h67v12h118v77H0Z"/>
+  <path fill="#ec8a4d" d="M0 304 87 274l154 28 178-14 167 10 220-42 252 38 142-48v130H0Z"/>
+  <use href="#pyramid" transform="translate(434 312) scale(.46)" opacity=".74"/>
+  <use href="#pyramid" transform="translate(522 318) scale(.76)"/>
+  <use href="#pyramid" transform="translate(724 333) scale(.92)"/>
+  <use href="#pyramid" transform="translate(871 335) scale(1.36)"/>
+  <path fill="url(#sand)" d="M0 307 203 345 405 289 535 330 683 350 817 300 1090 355 1200 318V480H0Z"/>
+  <path fill="#e57943" d="m405 289 130 41 148 20-144 3-71-21Zm412 11 273 55-125 4-112-32Z"/>
+  <path fill="#ffd574" d="m0 350 168-25 106 8 123 40 224 10 202-32 137-16 240 27v50H0Z"/>
+  <path fill="#f5a649" d="m0 355 164-26 105 9 128 39 224 10 204-32 134-16 241 28v113H0Z"/>
+  <path fill="#ce5942" d="m0 322 113 12 194 56 160 21 116 3 235-26 212-9 170-63v164H0Z"/>
+  <path fill="#f08743" d="m274 480 247-61 212-49 169 46 298 15v49Z"/>
+  <path fill="#b64b48" d="m733 370 169 46 163 8 135-20v76H878l-49-59Z"/>
+  <g fill="#943e4b">
+    <use href="#rock" transform="translate(31 364) scale(1.36)"/><use href="#rock" x="-30" y="329"/>
+    <use href="#rock" transform="translate(1079 400) scale(.8)"/>
+  </g>
+  <path fill="#773956" d="M0 337h68v22h60v13h38v24h54v12h70v19h99v20h142v33H0Zm1200-35h-28v31h-12v32h-38v16h-41v16h-55v18h-26v17h-70v28h-70v20h340Z"/>
+  <g fill="#573451">
+    <use href="#grass" x="157" y="402"/><use href="#grass" transform="translate(281 445) scale(1.7)"/>
+    <use href="#grass" x="1042" y="410"/><use href="#grass" x="1101" y="405"/>
+    <path d="M0 380h46v10h37v20h93v14h44v10h112v18h78v28H0Zm1200 5h-64v15h-80v17h-47v27h-29v17h-92v19h312Z"/>
+  </g>
+</svg>

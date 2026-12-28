@@ -138,8 +138,15 @@ const XP_POINTS_PER_THOUSAND_REAIS = 2500;
 const XP_FIRST_LEVEL_REQUIREMENT = 30000;
 const XP_MAX_LEVEL = 10000;
 const XP_UPLOAD_ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const XP_TRACK_BASE_LEVELS = 20;
 const XP_TRACK_DYNAMIC_LEVELS = 20;
+const XP_TRACK_REGIONS = [
+  { id: 'vale', name: 'Vale Verde', short: 'Vale', marks: ['Estrela dourada', 'Baú do vale', 'Moinho', 'Castelo'] },
+  { id: 'costa', name: 'Costa das Marés', short: 'Costa', marks: ['Concha', 'Veleiro', 'Joia das marés', 'Farol'] },
+  { id: 'dunas', name: 'Dunas do Sol', short: 'Dunas', marks: ['Sol', 'Oásis', 'Pirâmide', 'Palácio'] },
+  { id: 'geada', name: 'Picos de Cristal', short: 'Picos', marks: ['Floco de neve', 'Pinheiro', 'Cristal', 'Fortaleza de gelo'] },
+  { id: 'cosmos', name: 'Reino das Estrelas', short: 'Cosmos', marks: ['Cometa', 'Planeta', 'Foguete', 'Coroa de campeão'] },
+];
+const XP_TRACK_BASE_LEVELS = XP_TRACK_REGIONS.length * XP_TRACK_DYNAMIC_LEVELS;
 const XP_ADMIN_SYSTEM_KEY = 'adm';
 const rootDir = path.resolve(__dirname, '..');
 const publicDir = path.resolve(rootDir, 'public');
@@ -448,8 +455,9 @@ function brDate(value: unknown): string {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : '';
 }
 
+const XP_TRACK_NUMBER = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 function formatNumber(value: unknown): string {
-  return new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(numeric(value));
+  return XP_TRACK_NUMBER.format(numeric(value));
 }
 
 function formatPercent(value: unknown): string {
@@ -524,19 +532,13 @@ function photoUrl(photoPath: unknown): string {
 }
 
 
-function levelKind(level: number): string {
-  if (level % 10 === 0) return 'castle';
-  if (level % 5 === 0) return 'star';
-  return 'block';
-}
-
-function levelTrackBounds(employees: EmployeeView[]): [number, number] {
-  const maxLevel = employees.reduce((max, employee) => Math.max(max, employee.progress.level), 1);
-  if (maxLevel <= XP_TRACK_BASE_LEVELS) {
-    return [1, XP_TRACK_BASE_LEVELS];
-  }
-  const start = Math.min(XP_MAX_LEVEL - XP_TRACK_DYNAMIC_LEVELS + 1, Math.max(1, maxLevel - 8));
-  return [start, start + XP_TRACK_DYNAMIC_LEVELS - 1];
+function levelTrackBounds(employees: EmployeeView[], first = 0): [number, number] {
+  const target = Number.isInteger(first) && first >= 1 && first <= XP_MAX_LEVEL
+    ? first : employees.reduce((max, employee) => Math.max(max, employee.progress.level), 1);
+  if (target <= XP_TRACK_BASE_LEVELS) return [1, XP_TRACK_BASE_LEVELS];
+  // Keep the long tail bounded after the five illustrated regions.
+  const start = Math.floor((target - 1) / XP_TRACK_DYNAMIC_LEVELS) * XP_TRACK_DYNAMIC_LEVELS + 1;
+  return [start, Math.min(start + XP_TRACK_DYNAMIC_LEVELS - 1, XP_MAX_LEVEL)];
 }
 
 
@@ -1205,7 +1207,7 @@ function renderLogin(req: Request, error = ''): string {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>XP - Wimifarma</title>
     <link rel="icon" type="image/png" href="/cashback/favicon.png">
-    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261228x">
+    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261228map100">
     <script src="${BASE_PATH}/login-runner.js?v=20260522a" defer></script>
 </head>
 <body class="xp-login-body">
@@ -1246,9 +1248,9 @@ function renderMain(req: Request, user: User, data: { employees: EmployeeView[];
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>XP - Wimifarma</title>
     <link rel="icon" type="image/png" href="/cashback/favicon.png">
-    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261228x">
+    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261228map100">
     <link rel="stylesheet" href="/miauw/widget.css?v=20260610-miauby-video">
-    <script src="${BASE_PATH}/app.js?v=20261228x" defer></script>
+    <script src="${BASE_PATH}/app.js?v=20261228map100" defer></script>
     <script src="/miauw/widget.js?v=20260610-miauby-video" defer></script>
 </head>
 <body class="xp-app-body ${activeTab === 'trilha' ? 'is-trail-view' : 'is-settings-view'}">
@@ -1372,23 +1374,42 @@ function renderTrail(employees: EmployeeView[], month: string, viewer: number | 
         </span>
       </a>`;
   }).join('');
-  const levels = [];
-  // Compute only the requested 20 thresholds, anchored to a known player's level.
-  let threshold = progress.level_start_xp;
-  for (let i = progress.level; i < start; i++) threshold += requiredForNextLevel(i);
-  for (let i = progress.level - 1; i >= start; i--) threshold -= requiredForNextLevel(i);
-  for (let level = start; level <= end; level++) {
-    const group = byLevel.get(level) || [];
-    const kind = levelKind(level);
-    levels.push(`<button type="button" class="xp-level xp-level-${kind}" data-xp-level="${level}" data-threshold="${threshold}"
-        aria-label="Nível ${level}, ${formatNumber(threshold)} XP${group.length ? ', ' + e(group.map(p => p.name).join(', ')) : ''}">
-        <span class="xp-island">
-          <svg viewBox="0 0 96 88" aria-hidden="true"><use href="/xp/assets/marcos.svg?v=1#${kind}"/></svg>
-          ${group.length ? `<span class="xp-visitors">${group.slice(0, 2).map(renderAvatar).join('')}${group.length > 2 ? `<b>+${group.length - 2}</b>` : ''}</span>` : ''}
-        </span>
-        <span class="xp-level-label">${level >= 1000 ? 'Nv.' : 'Nível'} ${level}</span>
-      </button>`);
-    threshold += requiredForNextLevel(level);
+  const regions: string[] = [];
+  const shortcuts: string[] = [];
+  const icon = (mark: number) => `<svg viewBox="0 0 64 64" aria-hidden="true"><use href="/xp/assets/tesouros.svg?v=1#m${mark}"/></svg>`;
+  let threshold = 0;
+  for (let i = 1; i < start; i++) threshold += requiredForNextLevel(i);
+  for (let first = start; first <= end; first += XP_TRACK_DYNAMIC_LEVELS) {
+    const index = Math.floor((first - 1) / XP_TRACK_DYNAMIC_LEVELS);
+    const region = XP_TRACK_REGIONS[index % XP_TRACK_REGIONS.length];
+    const last = Math.min(end, first + XP_TRACK_DYNAMIC_LEVELS - 1);
+    const levels: string[] = [];
+    for (let level = first; level <= last; level++) {
+      const group = byLevel.get(level) || [];
+      const mark = (level - 1) % XP_TRACK_BASE_LEVELS + 1;
+      const name = level % 5 === 0 ? region.marks[Math.floor((level - first) / 5)] : '';
+      const label = `Nível ${level}${name ? ' · ' + name : ''}`;
+      levels.push(`<button type="button" class="xp-level xp-level-${name ? 'landmark' : 'block'}" data-xp-level="${level}" data-threshold="${threshold}"
+          ${name ? `data-landmark="${name}" title="${label}"` : ''} aria-label="${label}, ${formatNumber(threshold)} XP${group.length ? ', ' + e(group.map(p => p.name).join(', ')) : ''}">
+          <span class="xp-island">
+            <svg class="xp-base" viewBox="0 0 96 88" aria-hidden="true"><use href="/xp/assets/marcos.svg?v=2#${name ? 'platform' : region.id}"/></svg>
+            ${name ? `<span class="xp-treasure">${icon(mark)}</span>` : ''}
+            ${group.length ? `<span class="xp-visitors">${group.slice(0, 2).map(renderAvatar).join('')}${group.length > 2 ? `<b>+${group.length - 2}</b>` : ''}</span>` : ''}
+          </span>
+          <span class="xp-level-label">${level >= 1000 ? 'Nv.' : 'Nível'} ${level}</span>
+        </button>`);
+      threshold += requiredForNextLevel(level);
+    }
+    const id = 'xp-regiao-' + first;
+    const range = `Níveis ${first} a ${last}`;
+    shortcuts.push(`<a href="#${id}" data-xp-jump aria-label="${region.name}, ${range}" title="${region.name} · ${range}">${icon((first - 1) % XP_TRACK_BASE_LEVELS + 5)}<span>${region.short}</span></a>`);
+    regions.push(`<section class="xp-region xp-region-${region.id}" id="${id}" aria-labelledby="${id}-title">
+      <h2 id="${id}-title"><b>${String(index + 1).padStart(2, '0')}</b>${region.name}<small>${range}</small></h2>
+      <div class="xp-track" data-xp-track>
+        <svg class="xp-route" aria-hidden="true" preserveAspectRatio="none"><polyline/><polyline/><polyline/></svg>
+        ${levels.join('')}
+      </div>
+    </section>`);
   }
   const go = (first: number) => e(`${route}&player=${selected.id}&start=${first}`);
   const sum = summary(employees);
@@ -1409,23 +1430,22 @@ function renderTrail(employees: EmployeeView[], month: string, viewer: number | 
       </div>
     </div>
     <div class="xp-mapbar">
-      <nav aria-label="Faixas de níveis">
-        ${start > 1 ? `<a href="${go(Math.max(1, start - XP_TRACK_DYNAMIC_LEVELS))}" aria-label="Níveis anteriores">‹</a>` : ''}
-        <b>Níveis ${start} a ${end}</b>
-        ${end < XP_MAX_LEVEL ? `<a href="${go(Math.min(XP_MAX_LEVEL - XP_TRACK_DYNAMIC_LEVELS + 1, end + 1))}" aria-label="Próximos níveis">›</a>` : ''}
-      </nav>
+      <nav aria-label="Regiões da trilha">${shortcuts.join('')}</nav>
       <div class="xp-map-actions">
-        <a href="${e(route)}" data-xp-return ${!viewer || (selected.id === viewer && progress.level >= start && progress.level <= end) ? 'hidden' : ''}>Meu nível</a>
+        <a href="${e(route)}" data-xp-return ${!viewer ? 'hidden' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 0v5m0 14v5M0 12h5m14 0h5"/></svg>Meu nível</a>
+        <a href="#xp-ranking" aria-label="Ranking" title="Ranking"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H2q0 7 6 7m9-7h5q0 7-6 7m-4 2v6m-5 1h10"/></svg><span>Ranking</span></a>
         <button type="button" data-xp-fullscreen aria-label="Tela cheia" title="Tela cheia" hidden>
           <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg><span>Tela cheia</span>
         </button>
       </div>
     </div>
-    <div class="xp-track" data-xp-track>
-      <svg class="xp-route" aria-hidden="true" preserveAspectRatio="none"><polyline/><polyline/><polyline/></svg>
-      ${levels.join('')}
-    </div>
-    <div class="xp-standings">
+    <div class="xp-atlas">${regions.join('')}</div>
+    <nav class="xp-next" aria-label="Além da trilha">
+      ${start > 1 ? `<a href="${go(1)}">Mapa 1 a 100</a>` : ''}
+      ${start > XP_TRACK_BASE_LEVELS + 1 ? `<a href="${go(start - XP_TRACK_DYNAMIC_LEVELS)}">‹ Anteriores</a>` : ''}
+      ${end < XP_MAX_LEVEL ? `<a href="${go(end + 1)}">Continuar no nível ${end + 1} ›</a>` : ''}
+    </nav>
+    <div class="xp-standings" id="xp-ranking">
       <div class="xp-team"><strong>Ranking</strong><span>${formatNumber(sum.total_xp)} XP na equipe</span></div>
       <nav class="xp-game-roster" aria-label="Selecionar jogador">${roster}</nav>
     </div>
@@ -1713,14 +1733,7 @@ async function renderXpPage(req: Request, res: Response): Promise<void> {
       res.status(204).end();
       return;
     }
-    let [start, end] = levelTrackBounds(employees);
-    const first = Number(req.query.start);
-    if (Number.isInteger(first) && first >= 1 && first <= XP_MAX_LEVEL) {
-      start = Math.min(first, XP_MAX_LEVEL - XP_TRACK_DYNAMIC_LEVELS + 1);
-      end = start + XP_TRACK_DYNAMIC_LEVELS - 1;
-    } else if (selected && (selected.progress.level < start || selected.progress.level > end)) {
-      [start, end] = levelTrackBounds([selected]);
-    }
+    const [start, end] = levelTrackBounds(selected ? [selected] : [], Number(req.query.start));
     trail = renderTrail(employees, context.month, viewer, selected?.id || 0, start, end, version);
     if (refresh) {
       res.type('html').send(trail);

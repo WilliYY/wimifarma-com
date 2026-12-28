@@ -676,7 +676,7 @@ Validar no VPS `/tarefa/health`, login, criacao/edicao/status, tarefas privadas,
 - `/xp/internal/migration-status` exige o login mestre `adm` para consultar estatísticas e diagnóstico.
 - `/xp/api/me/xp-card`: mini-card do XP do usuario logado para home/Usuarios.
 
-A Home mantém o [XP](42-xp.md) no perfil do operador autorizado. O cartão separado da grade aparece apenas para `adm`. A trilha exibe 20 níveis por trecho, posição, nível, XP total e progresso. Selecione um jogador para acompanhar a trilha dele, um nível para ver a meta ou a foto para ampliar. A aba de configurações carrega os formulários e o histórico administrativo sob demanda.
+A Home mantém o [XP](42-xp.md) no perfil do operador autorizado. O cartão separado da grade aparece apenas para `adm`. A trilha exibe 100 níveis em uma página, cinco regiões, marcos a cada cinco níveis, posição, nível, XP total e progresso. Selecione um jogador para acompanhar a trilha dele, um nível para ver a meta ou a foto para ampliar. A aba de configurações carrega os formulários e o histórico administrativo sob demanda.
 
 A inativação no XP retira a pessoa da trilha e do placar, preservando o vínculo histórico e os lançamentos. A conta do core e o perfil XP têm estados separados. No desligamento confira os dois. A venda manual usa UUID por formulário, gravado em `xp_sales.source_entity_id` com `source='manual_sale'`. O reenvio dos mesmos dados reutiliza a venda. Reutilizar o token com dados diferentes ou após cancelamento é recusado. A gravação de vendas, cancelamentos e inativações inclui a auditoria na transação do XP. A sincronização de nome com o core avisa quando a gravação do XP já foi feita e a sincronização falhou.
 
