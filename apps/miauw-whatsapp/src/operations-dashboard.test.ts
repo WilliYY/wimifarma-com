@@ -17,7 +17,7 @@ function fixture(username: string | null, csrfValid = true) {
   const output = {status:200, body:'', queries:0, cache:''};
   const response = {
     status: (status:number) => { output.status=status; return response; },
-    type: () => response, locals:{}, send: (text:string) => { output.body=text; },
+    type: () => response, locals:{dashboardUser: username ? { username } : null}, send: (text:string) => { output.body=text; },
     set: (_key:string, value:string) => {output.cache=value; return response;},
   };
   const request = {query:{}, body:{statement:'private-input'}};
@@ -29,7 +29,9 @@ function fixture(username: string | null, csrfValid = true) {
       submit = () => fn(request,response);
     }},
     BASE_PATH:'/miauw/whatsapp', pgPool:{}, requireDashboardAuth, dashboardCsrfValid: () => csrfValid,
-    dashboardSummary: async () => ({}), dashboardUserByHomeSso: async () => username ? {username} : null,
+    dashboardSummary: async () => ({}), dashboardCanManage: (user: {username:string} | null) =>
+      user?.username === 'adm' || user?.username === 'admin',
+    dashboardOverview: async () => ({}), renderDashboardGate: () => '',
     dashboardNotice: () => '', dashboardCsrfToken: () => 'token', renderDashboard: (...args: string[]) => args[3],
     operationsReport: async () => {
       output.queries++;

@@ -879,11 +879,8 @@ const OUTBOX_RECOVERY_MAX_AGE_MINUTES = numberEnv('MIAUW_WHATSAPP_OUTBOX_RECOVER
 const VACATION_NOTICE_INTERVAL_MS = numberEnv('MIAUW_WHATSAPP_VACATION_NOTICE_INTERVAL_MS', 60 * 60 * 1000, 5 * 60 * 1000, 24 * 60 * 60 * 1000);
 const REQUEST_TIMEOUT_MS = numberEnv('MIAUW_WHATSAPP_REQUEST_TIMEOUT_MS', 18000, 3000, 60000);
 const ALLOWED_SENDERS = parseAllowedSenders(textEnv('MIAUW_WHATSAPP_ALLOWED_SENDERS') || textEnv('MIAUW_WHATSAPP_ALLOWED_NUMBERS'));
-const DASHBOARD_USER = textEnv('MIAUW_WHATSAPP_DASHBOARD_USER');
-const DASHBOARD_PASSWORD = textEnv('MIAUW_WHATSAPP_DASHBOARD_PASSWORD');
-const DASHBOARD_AUTH_ENABLED = DASHBOARD_USER !== '' && DASHBOARD_PASSWORD !== '';
-const DASHBOARD_COOKIE_NAME = 'MIAUW_WHATSAPP_DASH';
-const DASHBOARD_SESSION_TTL_MINUTES = numberEnv('MIAUW_WHATSAPP_DASHBOARD_SESSION_TTL_MINUTES', 720, 5, 10080);
+// The Home is the sole authority. A restart invalidates old dashboard forms, not Home sessions.
+const DASHBOARD_CSRF_KEY = crypto.randomBytes(32);
 const HOME_SSO_INTERNAL_URL = textEnv('WIMIFARMA_HOME_SSO_INTERNAL_URL') || 'http://wimifarma-com-web/home-sso.php';
 const HOME_SSO_TIMEOUT_MS = numberEnv('WIMIFARMA_HOME_SSO_TIMEOUT_MS', 1200, 300, 5000);
 const N8N_ENABLED = boolEnv('MIAUW_WHATSAPP_N8N_ENABLED', false);
@@ -1724,57 +1721,23 @@ function cookieValue(req: Request, name: string): string {
   return '';
 }
 
-function dashboardAuthSecret(): string {
-  return CRYPTO_SECRET || WEBHOOK_TOKEN || INTERNAL_TOKEN || DASHBOARD_PASSWORD || 'miauw-whatsapp-dashboard-dev';
-}
-
-function signDashboardPayload(payload: string): string {
-  return crypto.createHmac('sha256', dashboardAuthSecret()).update(payload).digest('base64url');
-}
-
-function createDashboardSession(username: string): string {
-  const payload = Buffer.from(JSON.stringify({
-    u: username,
-    exp: Date.now() + DASHBOARD_SESSION_TTL_MINUTES * 60 * 1000,
-    n: crypto.randomBytes(12).toString('base64url'),
-  })).toString('base64url');
-  return `${payload}.${signDashboardPayload(payload)}`;
-}
-
-function dashboardSessionValid(req: Request): boolean {
-  if (!DASHBOARD_AUTH_ENABLED) return true;
-  const token = cookieValue(req, DASHBOARD_COOKIE_NAME);
-  const [payload, signature] = token.split('.');
-  if (!payload || !signature || !timingSafeStringEqual(signature, signDashboardPayload(payload))) return false;
-  try {
-    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as JsonRecord;
-    return decoded.u === DASHBOARD_USER && Number(decoded.exp || 0) > Date.now();
-  } catch {
-    return false;
-  }
-}
-
 function normalizeCoreUsername(value: unknown): string {
   return safeText(value, 120).toLowerCase();
 }
 
-function hasHomeSsoCookie(req: Request): boolean {
-  return /(?:^|;\s*)WFHOME_SSO=/.test(String(req.get('cookie') || ''));
-}
-
 async function homeSsoUsername(req: Request): Promise<string | null> {
-  if (!HOME_SSO_INTERNAL_URL || !hasHomeSsoCookie(req)) return null;
-  const cookie = String(req.get('cookie') || '');
+  const session = cookieValue(req, 'WFHOME_SSO');
+  if (!session) return null;
+  const cookie = `WFHOME_SSO=${encodeURIComponent(session)}`;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), HOME_SSO_TIMEOUT_MS);
   try {
-    const response = await fetch(HOME_SSO_INTERNAL_URL, { headers: { cookie }, signal: controller.signal });
-    if (!response.ok) return null;
+    const response = await fetch(HOME_SSO_INTERNAL_URL, { headers: { cookie }, redirect: 'error', signal: controller.signal });
+    if (response.status === 401 || response.status === 403) return null;
+    if (!response.ok) throw new Error('home_sso_unavailable');
     const data = (await response.json()) as { ok?: boolean; username?: unknown };
-    const username = normalizeCoreUsername(data.username);
-    return data.ok === true && username ? username : null;
-  } catch {
-    return null;
+    if (data.ok !== true || typeof data.username !== 'string') return null;
+    return normalizeCoreUsername(data.username) || null;
   } finally {
     clearTimeout(timeout);
   }
@@ -1809,10 +1772,12 @@ async function dashboardUserByHomeSso(req: Request): Promise<CoreUserIdentity | 
   };
 }
 
+function dashboardCanManage(user: CoreUserIdentity): boolean {
+  return user.username === 'adm' || normalizeCoreUsername(user.role) === 'admin';
+}
+
 async function dashboardUserCanAccess(user: CoreUserIdentity): Promise<boolean> {
-  const username = normalizeCoreUsername(user.username);
-  const role = normalizeCoreUsername(user.role);
-  if (username === 'adm' || role === 'admin') return true;
+  if (dashboardCanManage(user)) return true;
   const result = await corePgPool.query<{ can_access: boolean }>(
     `SELECT can_access
        FROM core_user_module_permissions
@@ -1824,62 +1789,49 @@ async function dashboardUserCanAccess(user: CoreUserIdentity): Promise<boolean> 
   return result.rows[0]?.can_access === true;
 }
 
-async function dashboardHomeSsoValid(req: Request): Promise<boolean> {
-  const user = await dashboardUserByHomeSso(req);
-  if (!user) return false;
-  return dashboardUserCanAccess(user);
+function dashboardCsrfToken(req: Request, user: CoreUserIdentity): string {
+  const session = cookieValue(req, 'WFHOME_SSO');
+  if (!session || !user?.id) return '';
+  return crypto.createHmac('sha256', DASHBOARD_CSRF_KEY)
+    .update(JSON.stringify(['miauw_whatsapp', user.id, user.username, user.role, session])).digest('base64url');
 }
 
-async function dashboardRequestAuthorized(req: Request): Promise<boolean> {
-  if (dashboardSessionValid(req)) return true;
-  return dashboardHomeSsoValid(req);
-}
-
-function dashboardCsrfToken(req: Request): string {
-  const sessionToken = cookieValue(req, DASHBOARD_COOKIE_NAME) || cookieValue(req, 'WFHOME_SSO') || 'dashboard-open';
-  return signDashboardPayload(`csrf:${sessionToken}`);
-}
-
-function dashboardCsrfValid(req: Request): boolean {
+function dashboardCsrfValid(req: Request, user: CoreUserIdentity): boolean {
   const submitted = safeText(req.body?.csrf, 300);
-  return submitted !== '' && timingSafeStringEqual(submitted, dashboardCsrfToken(req));
-}
-
-function secureCookie(req: Request): boolean {
-  return req.secure || String(req.get('x-forwarded-proto') || '').toLowerCase() === 'https';
-}
-
-function setDashboardCookie(req: Request, res: Response, token: string): void {
-  const parts = [
-    `${DASHBOARD_COOKIE_NAME}=${encodeURIComponent(token)}`,
-    `Max-Age=${DASHBOARD_SESSION_TTL_MINUTES * 60}`,
-    `Path=${BASE_PATH}`,
-    'HttpOnly',
-    'SameSite=Lax',
-  ];
-  if (secureCookie(req)) parts.push('Secure');
-  res.setHeader('Set-Cookie', parts.join('; '));
-}
-
-function clearDashboardCookie(req: Request, res: Response): void {
-  const parts = [
-    `${DASHBOARD_COOKIE_NAME}=`,
-    'Max-Age=0',
-    `Path=${BASE_PATH}`,
-    'HttpOnly',
-    'SameSite=Lax',
-  ];
-  if (secureCookie(req)) parts.push('Secure');
-  res.setHeader('Set-Cookie', parts.join('; '));
+  return submitted !== '' && timingSafeStringEqual(submitted, dashboardCsrfToken(req, user));
 }
 
 async function requireDashboardAuth(req: Request, res: Response, next: NextFunction) {
+  res.set('Cache-Control', 'private, no-store');
   try {
-    if (await dashboardRequestAuthorized(req)) return next();
-  } catch (error) {
-    console.error('[miauw-whatsapp] dashboard auth failed', error instanceof Error ? error.message : 'unknown');
+    const user = await dashboardUserByHomeSso(req);
+    if (!user) {
+      res.status(401).type('html').send(renderDashboardGate('Entre pela Home da Wimifarma para acessar o painel.'));
+      return;
+    }
+    if (!await dashboardUserCanAccess(user)) {
+      res.status(403).type('html').send(renderDashboardGate('Sua conta não tem acesso ao Miauby Whats.'));
+      return;
+    }
+    res.locals.dashboardUser = user;
+  } catch {
+    res.status(503).type('html').send(renderDashboardGate('Não foi possível validar o acesso agora. Tente novamente em instantes.'));
+    return;
   }
-  res.status(401).type('html').send(renderDashboardLogin(''));
+  next();
+}
+
+function requireDashboardWrite(req: Request, res: Response, next: NextFunction) {
+  const user: CoreUserIdentity = res.locals.dashboardUser;
+  if (!user || !dashboardCanManage(user)) {
+    res.status(403).type('text/plain').send('Acesso negado.');
+    return;
+  }
+  if (!dashboardCsrfValid(req, user)) {
+    res.redirect(303, `${BASE_PATH}?notice=csrf_invalid`);
+    return;
+  }
+  next();
 }
 
 function dashboardFaviconLink(): string {
@@ -11865,7 +11817,8 @@ function publicStatus(): JsonRecord {
     meta_webhook_verify_configured: META_WEBHOOK_VERIFY_TOKEN !== '',
     meta_signature_configured: META_APP_SECRET !== '',
     encryption_configured: CRYPTO_SECRET !== '',
-    dashboard_auth_configured: DASHBOARD_AUTH_ENABLED,
+    dashboard_auth_configured: true,
+    dashboard_auth_mode: 'home_sso',
     allowlist_count: ALLOWED_SENDERS.size,
     allowlist_env_count: ALLOWED_SENDERS.size,
     default_brazil_area_code: DEFAULT_BRAZIL_AREA_CODE,
@@ -17700,10 +17653,7 @@ function renderN8nWorkflows(
   }).join('');
 }
 
-function renderDashboardLogin(error: string): string {
-  const errorHtml = error
-    ? `<p class="error">${htmlEscape(error)}</p>`
-    : '';
+function renderDashboardGate(message: string, csrf = ''): string {
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -17744,20 +17694,10 @@ function renderDashboardLogin(error: string): string {
     }
     h1 { margin: 0; color: #a70643; font-size: 30px; line-height: 1; text-align: center; letter-spacing: 0; }
     p { margin: 10px 0 18px; color: #5e4b59; font-size: 14px; line-height: 1.4; text-align: center; }
-    label { display: block; margin: 0 0 12px; color: #8d0f43; font-size: 12px; font-weight: 900; text-transform: uppercase; }
-    input {
-      width: 100%;
-      min-height: 44px;
-      margin-top: 6px;
-      border: 1px solid #e3c6d4;
-      border-radius: 8px;
-      padding: 0 12px;
-      color: #211722;
-      font: inherit;
-      outline: none;
-    }
-    input:focus { border-color: #b10647; box-shadow: 0 0 0 3px rgba(177, 6, 71, .12); }
-    button {
+    a, button {
+      display: grid;
+      place-items: center;
+      text-decoration: none;
       width: 100%;
       min-height: 44px;
       border: 0;
@@ -17768,31 +17708,16 @@ function renderDashboardLogin(error: string): string {
       font-weight: 900;
       cursor: pointer;
     }
-    .error {
-      border: 1px solid #ffb3c8;
-      border-radius: 8px;
-      background: #fff2f6;
-      padding: 10px;
-      color: #9d063d;
-      font-weight: 800;
-    }
+    button { margin-top: 8px; background: #fff2f6; color: #9d063d; }
   </style>
 </head>
 <body>
   <main>
     <img class="mascot" src="/miauw/miauby-avatar.jpeg" alt="Miauby">
     <h1>Miauby Whatsapp</h1>
-    <p>Acesso operacional do canal WhatsApp.</p>
-    ${errorHtml}
-    <form method="post" action="${htmlEscape(BASE_PATH)}/login">
-      <label>Usuario
-        <input name="username" autocomplete="username" required autofocus>
-      </label>
-      <label>Senha
-        <input name="password" type="password" autocomplete="current-password" required>
-      </label>
-      <button type="submit">Entrar</button>
-    </form>
+    <p>${htmlEscape(message)}</p>
+    ${dashboardHomeAction()}
+    ${csrf ? dashboardLogoutForm(csrf) : ''}
   </main>
 </body>
 </html>`;
@@ -17842,6 +17767,13 @@ function renderOperationsReport(report: OperationsReport | null, csrf: string, s
   </details>`;
 }
 
+function dashboardLogoutForm(csrf: string): string {
+  return `<form method="post" action="${htmlEscape(BASE_PATH)}/logout">
+    <input type="hidden" name="csrf" value="${htmlEscape(csrf)}">
+    <button type="submit">Sair da Wimifarma</button>
+  </form>`;
+}
+
 function renderDashboard(summary: DashboardSummary, csrfToken: string, notice = '', reportHtml = ''): string {
   const status = summary.status;
   const enabled = boolStatus(status, 'enabled');
@@ -17852,7 +17784,6 @@ function renderDashboard(summary: DashboardSummary, csrfToken: string, notice = 
   const metaVerifyConfigured = boolStatus(status, 'meta_webhook_verify_configured');
   const metaSignatureConfigured = boolStatus(status, 'meta_signature_configured');
   const encryptionConfigured = boolStatus(status, 'encryption_configured');
-  const dashboardAuthConfigured = boolStatus(status, 'dashboard_auth_configured');
   const groupsEnabled = boolStatus(status, 'groups_enabled');
   const requirePrefix = boolStatus(status, 'require_prefix');
   const queued = countOf(summary.eventCounts, 'queued') + countOf(summary.eventCounts, 'processing');
@@ -19003,6 +18934,7 @@ function renderDashboard(summary: DashboardSummary, csrfToken: string, notice = 
       </div>
       <nav class="actions" aria-label="Atalhos">
         ${dashboardHomeAction()}
+        ${dashboardLogoutForm(csrfToken)}
       </nav>
     </header>
     ${noticeHtml}
@@ -19077,7 +19009,7 @@ function renderDashboard(summary: DashboardSummary, csrfToken: string, notice = 
             ['Alias', aliasCount],
           ])}
           ${renderConfigCard('Seguranca', ((webhookConfigured || metaVerifyConfigured) && encryptionConfigured) ? 'ok' : 'warn', ((webhookConfigured || metaVerifyConfigured) && encryptionConfigured) ? 'Tokens ok' : 'Revisar', [
-            ['Painel', dashboardAuthConfigured ? 'login ativo' : 'aberto por ambiente'],
+            ['Painel', 'Acesso pela Home'],
             ['Meta assinatura', metaSignatureConfigured ? 'ativa' : 'pendente'],
             ['Grupos', groupsEnabled ? 'liberados' : 'bloqueados'],
             ['Rate', `${numberStatus(status, 'rate_limit_per_minute')}/min`],
@@ -19231,7 +19163,7 @@ function renderDashboard(summary: DashboardSummary, csrfToken: string, notice = 
 </html>`;
 }
 
-function renderDashboardError(error: unknown): string {
+function renderDashboardError(_error: unknown): string {
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -19251,8 +19183,7 @@ function renderDashboardError(error: unknown): string {
   <main>
     <h1>Miauby Whatsapp</h1>
     <p>Nao foi possivel carregar o painel operacional agora.</p>
-    <p>${htmlEscape(safeError(error))}</p>
-    <a href="${htmlEscape(BASE_PATH)}/health">Abrir health</a>
+    <a href="/">Voltar à Home</a>
   </main>
 </body>
 </html>`;
@@ -19363,13 +19294,31 @@ function dashboardNotice(value: unknown): string {
   }
 }
 
+async function dashboardOverview() {
+  // Readers never load decrypted contacts, account configuration or conversation previews.
+  const result = await pgPool.query<{ received: number; sent: number; waiting: number }>(`
+    SELECT (SELECT COUNT(*)::int FROM miauw_whatsapp_events
+             WHERE direction = 'inbound' AND status <> 'ignored' AND created_at >= NOW() - interval '24 hours') AS received,
+           (SELECT COUNT(*)::int FROM miauw_whatsapp_outbox
+             WHERE status = 'sent' AND sent_at >= NOW() - interval '24 hours') AS sent,
+           (SELECT COUNT(*)::int FROM miauw_whatsapp_events WHERE status IN ('queued', 'processing')) AS waiting`);
+  const row = result.rows[0];
+  return { ok: true, enabled: ENABLED, received_24h: row.received, sent_24h: row.sent, waiting: row.waiting };
+}
+
 async function dashboardHandler(req: Request, res: Response): Promise<void> {
   try {
+    const identity: CoreUserIdentity = res.locals.dashboardUser;
+    const csrf = dashboardCsrfToken(req, identity);
+    if (!dashboardCanManage(identity)) {
+      const overview = await dashboardOverview();
+      const message = `Canal ${overview.enabled ? 'ativo' : 'desligado'} · ${overview.waiting} na fila. Nas últimas 24 horas, ${overview.received_24h} recebidas e ${overview.sent_24h} enviadas.`;
+      res.type('html').send(renderDashboardGate(message, csrf));
+      return;
+    }
     const summary = await dashboardSummary();
-    const csrf = dashboardCsrfToken(req);
-    const identity = await dashboardUserByHomeSso(req).catch(() => null);
     let reportHtml = '';
-    if (identity?.username === 'adm') {
+    if (identity.username === 'adm') {
       const report = await operationsReport(pgPool).catch(() => null);
       reportHtml = renderOperationsReport(report, csrf, res.locals.statement);
     }
@@ -19379,42 +19328,26 @@ async function dashboardHandler(req: Request, res: Response): Promise<void> {
   }
 }
 
-app.get(`${BASE_PATH}/login`, async (req, res) => {
-  try {
-    if (await dashboardRequestAuthorized(req)) {
-      res.redirect(303, BASE_PATH);
-      return;
-    }
-  } catch (error) {
-    console.error('[miauw-whatsapp] dashboard login sso failed', error instanceof Error ? error.message : 'unknown');
-  }
-  res.type('html').send(renderDashboardLogin(''));
+// Keep old bookmarks usable. The destination always checks Home SSO again.
+app.get(`${BASE_PATH}/login`, (req, res) => {
+  res.set('Cache-Control', 'private, no-store').redirect(303, cookieValue(req, 'WFHOME_SSO') ? BASE_PATH : '/');
 });
 
-app.post(`${BASE_PATH}/login`, (req, res) => {
-  if (!DASHBOARD_AUTH_ENABLED) {
-    res.redirect(303, BASE_PATH);
-    return;
-  }
-  const username = safeText(req.body?.username, 120);
-  const password = safeText(req.body?.password, 300);
-  if (timingSafeStringEqual(username, DASHBOARD_USER) && timingSafeStringEqual(password, DASHBOARD_PASSWORD)) {
-    setDashboardCookie(req, res, createDashboardSession(username));
-    res.redirect(303, BASE_PATH);
-    return;
-  }
-  clearDashboardCookie(req, res);
-  res.status(401).type('html').send(renderDashboardLogin('Usuario ou senha invalidos.'));
+app.post(`${BASE_PATH}/login`, (_req, res) => {
+  res.set('Cache-Control', 'private, no-store').redirect(303, '/');
 });
 
-app.post(`${BASE_PATH}/logout`, (req, res) => {
-  clearDashboardCookie(req, res);
-  res.redirect(303, '/');
+app.post(`${BASE_PATH}/logout`, requireDashboardAuth, (req, res) => {
+  if (!dashboardCsrfValid(req, res.locals.dashboardUser)) {
+    res.status(403).type('text/plain').send('Formulário expirado. Abra o painel novamente.');
+    return;
+  }
+  res.redirect(303, '/?sair=1');
 });
 
 app.post(`${BASE_PATH}/pix/conferir`, requireDashboardAuth, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
-  if (!dashboardCsrfValid(req) || (await dashboardUserByHomeSso(req).catch(() => null))?.username !== 'adm') {
+  if (res.locals.dashboardUser?.username !== 'adm' || !dashboardCsrfValid(req, res.locals.dashboardUser)) {
     res.status(403).type('text/plain').send('Acesso negado.');
     return;
   }
@@ -19428,11 +19361,7 @@ app.post(`${BASE_PATH}/pix/conferir`, requireDashboardAuth, async (req, res) => 
   await dashboardHandler(req, res);
 });
 
-app.post(`${BASE_PATH}/allowlist`, requireDashboardAuth, async (req, res) => {
-  if (!dashboardCsrfValid(req)) {
-    res.redirect(303, `${BASE_PATH}?notice=csrf_invalid`);
-    return;
-  }
+app.post(`${BASE_PATH}/allowlist`, requireDashboardAuth, requireDashboardWrite, async (req, res) => {
   try {
     await upsertAllowlistContact(req.body?.phone, req.body?.display_name, normalizeModuleKeys(req.body?.modules));
     res.redirect(303, `${BASE_PATH}?notice=allowlist_added`);
@@ -19449,11 +19378,7 @@ app.post(`${BASE_PATH}/allowlist`, requireDashboardAuth, async (req, res) => {
   }
 });
 
-app.post(`${BASE_PATH}/allowlist/update`, requireDashboardAuth, async (req, res) => {
-  if (!dashboardCsrfValid(req)) {
-    res.redirect(303, `${BASE_PATH}?notice=csrf_invalid`);
-    return;
-  }
+app.post(`${BASE_PATH}/allowlist/update`, requireDashboardAuth, requireDashboardWrite, async (req, res) => {
   try {
     await updateAllowlistContact(
       safeText(req.body?.id, 80),
@@ -19479,11 +19404,7 @@ app.post(`${BASE_PATH}/allowlist/update`, requireDashboardAuth, async (req, res)
   }
 });
 
-app.post(`${BASE_PATH}/allowlist/block`, requireDashboardAuth, async (req, res) => {
-  if (!dashboardCsrfValid(req)) {
-    res.redirect(303, `${BASE_PATH}?notice=csrf_invalid`);
-    return;
-  }
+app.post(`${BASE_PATH}/allowlist/block`, requireDashboardAuth, requireDashboardWrite, async (req, res) => {
   try {
     await setAllowlistContactStatus(safeText(req.body?.id, 80), 'blocked');
     res.redirect(303, `${BASE_PATH}?notice=allowlist_blocked`);
@@ -19496,11 +19417,7 @@ app.post(`${BASE_PATH}/allowlist/block`, requireDashboardAuth, async (req, res) 
   }
 });
 
-app.post(`${BASE_PATH}/allowlist/allow`, requireDashboardAuth, async (req, res) => {
-  if (!dashboardCsrfValid(req)) {
-    res.redirect(303, `${BASE_PATH}?notice=csrf_invalid`);
-    return;
-  }
+app.post(`${BASE_PATH}/allowlist/allow`, requireDashboardAuth, requireDashboardWrite, async (req, res) => {
   try {
     await setAllowlistContactStatus(safeText(req.body?.id, 80), 'allowed');
     res.redirect(303, `${BASE_PATH}?notice=allowlist_allowed`);
@@ -19513,11 +19430,7 @@ app.post(`${BASE_PATH}/allowlist/allow`, requireDashboardAuth, async (req, res) 
   }
 });
 
-app.post(`${BASE_PATH}/errors/resolve`, requireDashboardAuth, async (req, res) => {
-  if (!dashboardCsrfValid(req)) {
-    res.redirect(303, `${BASE_PATH}?notice=csrf_invalid`);
-    return;
-  }
+app.post(`${BASE_PATH}/errors/resolve`, requireDashboardAuth, requireDashboardWrite, async (req, res) => {
   try {
     await resolveErrorLog(safeText(req.body?.id, 80));
     res.redirect(303, `${BASE_PATH}?notice=error_resolved`);
@@ -19526,11 +19439,7 @@ app.post(`${BASE_PATH}/errors/resolve`, requireDashboardAuth, async (req, res) =
   }
 });
 
-app.post(`${BASE_PATH}/automations/toggle`, requireDashboardAuth, async (req, res) => {
-  if (!dashboardCsrfValid(req)) {
-    res.redirect(303, `${BASE_PATH}?notice=csrf_invalid`);
-    return;
-  }
+app.post(`${BASE_PATH}/automations/toggle`, requireDashboardAuth, requireDashboardWrite, async (req, res) => {
   const key = safeText(req.body?.key, 80);
   const allowedKeys = new Set<string>(N8N_WORKFLOW_CARDS.filter((workflow) => 'settingsKey' in workflow).map((workflow) => workflow.key));
   if (!allowedKeys.has(key)) {
@@ -19539,7 +19448,7 @@ app.post(`${BASE_PATH}/automations/toggle`, requireDashboardAuth, async (req, re
   }
   const enabled = req.body?.enabled === '1' || req.body?.enabled === 'true' || req.body?.enabled === 'on';
   try {
-    await updateAutomationSetting(key, enabled, DASHBOARD_USER || 'dashboard');
+    await updateAutomationSetting(key, enabled, res.locals.dashboardUser.username);
     res.redirect(303, `${BASE_PATH}?notice=${enabled ? 'automation_enabled' : 'automation_disabled'}`);
   } catch (error) {
     res.status(503).type('html').send(renderDashboardError(error));
@@ -19561,16 +19470,21 @@ app.get(`${BASE_PATH}/webhook`, (req, res) => {
 });
 
 app.get(`${BASE_PATH}/health`, async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
     await pgPool.query('SELECT 1');
-    res.json(publicStatus());
-  } catch (error) {
-    res.status(503).json({ ...publicStatus(), ok: false, error: safeError(error) });
+    res.json({ ok: true });
+  } catch {
+    res.status(503).json({ ok: false });
   }
 });
 
 app.get(`${BASE_PATH}/status`, requireDashboardAuth, async (_req, res) => {
   try {
+    if (!dashboardCanManage(res.locals.dashboardUser)) {
+      res.json(await dashboardOverview());
+      return;
+    }
     const summary = await dashboardSummary();
     res.json({
       ...summary.status,
@@ -19583,8 +19497,8 @@ app.get(`${BASE_PATH}/status`, requireDashboardAuth, async (_req, res) => {
       reply_engines_24h: summary.replyEngines,
       error_count_24h: summary.errorCount24h,
     });
-  } catch (error) {
-    res.status(503).json({ ...publicStatus(), ok: false, error: safeError(error) });
+  } catch {
+    res.status(503).json({ ok: false });
   }
 });
 

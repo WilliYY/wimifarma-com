@@ -141,9 +141,9 @@ Estado atual:
 - Postgres 17 proprio em `wimifarma-miauw-whatsapp-db`, volume `miauw-whatsapp-data/`;
 - template da Evolution API em `ops/evolution/`, para deploy separado no VPS em `/home/ubuntu/projetos/wimifarma-evolution-api`;
 - Apache publica `/miauw/whatsapp/` por proxy interno para `wimifarma-miauw-whatsapp:3400`;
-- `GET /miauw/whatsapp/` mostra painel operacional seguro sem segredo nem payload bruto, protegido por login do ambiente quando `MIAUW_WHATSAPP_DASHBOARD_USER` e `MIAUW_WHATSAPP_DASHBOARD_PASSWORD` estao preenchidos; o painel tambem permite autorizar/bloquear remetentes no Postgres, ver/editar o telefone completo somente na allowlist logada, editar nome, liberar cards por contato, manter contatos minimizados, comparar mensagem recebida/resposta enviada, registrar/resolver erros abertos, mostrar status do OCR Pix CNPJ, mostrar a demora total de resposta em 24h e exibir graficos simples de media/p95 por motor;
-- `GET /miauw/whatsapp/login` mostra o login proprio do painel;
-- `GET /miauw/whatsapp/health` mostra status seguro e permanece publico para smoke test;
+- `GET /miauw/whatsapp/` mostra painel operacional seguro sem segredo nem payload bruto, protegido por SSO e permissão da Home. O administrador pode autorizar/bloquear remetentes no Postgres, ver/editar o telefone completo somente na allowlist logada, editar nome, liberar cards por contato, manter contatos minimizados, comparar mensagem recebida/resposta enviada, registrar/resolver erros abertos, mostrar status do OCR Pix CNPJ, mostrar a demora total de resposta em 24h e exibir graficos simples de media/p95 por motor;
+- `GET /miauw/whatsapp/login` mantém a navegação dos favoritos antigos e não aceita senha local.
+- `GET /miauw/whatsapp/health` expõe somente o estado básico do serviço.
 - `GET /miauw/whatsapp/webhook` valida o desafio `hub.challenge` da Meta Cloud API quando `MIAUW_WHATSAPP_PROVIDER=meta`;
 - `POST /miauw/whatsapp/webhook` recebe eventos da Evolution API ou da Meta Cloud API;
 - `POST /miauw/whatsapp/worker/run` processa fila manualmente com token interno;
