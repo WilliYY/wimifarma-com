@@ -97,13 +97,15 @@ export async function resolveConversationMemory(
         user_id: options.userId,
         conversation_id: options.conversationId,
         session_id: options.sessionId,
-        state: options.state,
-        persistent_state: options.persistentState,
+        state: isSessionFor(options.state, options) ? options.state : null,
+        persistent_state: isSummaryFor(options.persistentState, options) ? options.persistentState : null,
       }),
       signal: controller.signal,
     });
     const body = await response.json().catch(() => null) as ResolverResponse | null;
-    if (!response.ok || !body || body.ok !== true || !isResolution(body.result)) return unavailable();
+    if (!response.ok || !body || body.ok !== true || !isResolution(body.result)
+      || !isSessionFor(body.result.state, options)
+      || !isSummaryFor(body.result.persistentState, options)) return unavailable();
     return { ok: true, error: '', result: body.result };
   } catch {
     return unavailable();
@@ -116,7 +118,9 @@ export async function applyConversationMemoryEffect(
   effect: ConversationEffectPayload,
   options: Omit<ResolveOptions, 'fetchImpl'> & { fetchImpl?: typeof fetch },
 ): Promise<{ ok: boolean; state: ConversationStatePayload | null; persistentState: ConversationPersistentStatePayload | null }> {
-  if (!options.url || !options.token || !options.state) return { ok: false, state: null, persistentState: null };
+  if (!options.url || !options.token || !isSessionFor(options.state, options)) {
+    return { ok: false, state: null, persistentState: null };
+  }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), Math.max(100, options.timeoutMs));
   const fetchImpl = options.fetchImpl || fetch;
@@ -139,7 +143,8 @@ export async function applyConversationMemoryEffect(
       signal: controller.signal,
     });
     const body = await response.json().catch(() => null) as EffectResponse | null;
-    return response.ok && body?.ok === true && isRecord(body.state)
+    return response.ok && body?.ok === true && isSessionFor(body.state, options)
+      && isSummaryFor(body.persistent_state, options)
       ? {
         ok: true,
         state: body.state,
@@ -151,6 +156,20 @@ export async function applyConversationMemoryEffect(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+function isSessionFor(value: unknown, owner: ResolveOptions): value is ConversationStatePayload {
+  return isRecord(value) && !!owner.userId && !!owner.conversationId && !!owner.sessionId
+    && value.channel === owner.channel && value.userId === owner.userId
+    && value.conversationId === owner.conversationId && value.sessionId === owner.sessionId;
+}
+
+// O resumo atravessa sessões do mesmo titular. Nunca transporta decisões pendentes.
+function isSummaryFor(value: unknown, owner: ResolveOptions): boolean {
+  if (value === null || value === undefined) return true;
+  return isRecord(value) && value.userId === owner.userId && value.channel === owner.channel
+    && !['sessionId', 'conversationId', 'pendingAction', 'pendingSelection', 'pendingQuestion']
+      .some(key => key in value);
 }
 
 function isResolution(value: unknown): value is ConversationResolutionPayload {

@@ -1,5 +1,25 @@
 # 21 - Miauby WhatsApp
 
+## Resumo diário e conferência Pix
+
+Abra **Miauby Whats → Resumo diário e conferência Pix** com o login mestre `adm` pela Home. O painel recalcula os últimos sete dias no horário de Brasília, inclusive o dia atual. Recebidas contam eventos de entrada não ignorados. Enviadas contam saídas com envio concluído. O tempo médio usa somente latências disponíveis. Áudios contam transcrições bem-sucedidas. Pix contam os registros automáticos novos pela data de chegada do comprovante. Avisos de ponto contam entregas marcadas como enviadas. Não há novo disparo de mensagens.
+
+O consumo mostra chamadas com contagem válida do Gemini em conversa, áudio e OCR desde a ativação. O serviço cria `miauw_whatsapp_daily_usage` de forma idempotente. A chave é dia, modelo e operação. As únicas medidas são chamadas, tokens de entrada e diferença entre tokens totais e de entrada. A falha da medição não repete a operação nem impede a resposta. Contagem parcial de tokens não determina o preço faturado. Para reverter, restaure a versão anterior dos serviços e preserve a tabela de métricas.
+
+### Conferir um extrato
+
+1. Copie apenas créditos Pix, sem cabeçalho, nomes ou dados da conta. Cole até 100 linhas e 8.000 caracteres. Cada linha usa `DD/MM/AAAA;25,90;EndToEnd` ou três colunas separadas por tabulação. Use o identificador completo de 32 caracteres.
+2. Selecione **Conferir sem alterar**. O POST `/miauw/whatsapp/pix/conferir` exige autorização do painel, sessão da Home revalidada com login exato `adm` e CSRF. Uma sessão isolada do painel ou perfil `admin` não basta. A resposta não usa cache.
+3. A consulta compara os IDs com os eventos de entrada dos últimos 90 dias marcados como `media_ocr_auto` e `created`. Exige uma única ocorrência, o mesmo valor em centavos e a mesma data de pagamento. Mostra totais e números das linhas com divergência, ausência de registro, repetição, múltiplos registros ou formato inválido. Não devolve nem salva o extrato.
+4. Confira exceções diretamente no Financeiro e no banco. A consulta cobre somente as linhas enviadas e os eventos elegíveis do Miauby. Um lançamento manual, uma correção posterior ou um comprovante sem ID pode não aparecer. Não dá baixa, não conecta ao banco e não comprova liquidação.
+
+### Proteções e diagnóstico
+
+- Foto ou PDF continua com responsável **Wimifarma** sem escolha adicional quando os critérios de recebimento são atendidos. O texto lido pode impedir um lançamento se contradisser valor, data ou ID, ou indicar simulação, devolução ou falha. Um único EndToEnd completo, identificado por rótulo, complementa o campo ausente na reserva contra reenvio. Destino, data, estado, autorização, confiança, chave do arquivo e idempotência do Financeiro continuam obrigatórios conforme o fluxo. Um comprovante visualmente convincente não substitui o extrato.
+- A verificação interna de integração separa as últimas 24h das ocorrências mais antigas. Erro recente causa falha. Avisos recentes e pendências históricas geram alerta. As demais verificações de integração permanecem independentes. Nenhum registro é encerrado automaticamente por idade.
+- O monitor e o resumo sinalizam avisos de ponto em envio ou em nova tentativa há mais de dez minutos, e entregas bloqueadas, incertas ou com falha nas últimas 24h. A consulta não reenvia mensagens nem altera destinatários.
+- Na consulta de Cotação por WhatsApp, o card Cotação continua obrigatório. A leitura usa a busca interna da planilha com até 20 candidatos, revalida o EAN ou termos curtos e mostra até cinco linhas com o ganhador calculado, empate ou ausência de vencedor. Não cria cotação nem inventa preços. A API não entrega a lista de preços.
+
 Ao confirmar uma inclusão de urgente ou cotação rápida, use a mesma chave para as tentativas da mesma confirmação. O canal, o operador e a operação fazem parte da identidade. Dois comandos distintos com o mesmo produto podem ser legítimos. A Cotação registra o identificador em forma de resumo no evento confirmado e reaproveita a resposta enquanto o evento existir. Uma repetição não deve criar outra linha nem disparar nova sincronização de lembretes. Consulte [Cotação V2](20-cotacao-v2.md).
 
 Ponte restrita de alertas do Wimifarma BR: contrato, rede e idempotencia em [37 - Miauby commerce bridge](37-miauby-commerce-bridge.md).

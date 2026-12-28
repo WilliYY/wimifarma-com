@@ -303,7 +303,11 @@ export function interpretSemanticCommand(message: string, _options: SemanticOpti
   const top = candidates[0];
   const second = candidates[1];
   if (top.spec.intent === 'registrar_pix_cnpj') {
-    const excluded = /\b(?:enviei|enviar|enviado|enviada|paguei|pagar|pago|paga|transferi|saiu|pessoal)\b|\bconta\s+(?:do\s+)?cpf\b/u.test(normalized);
+    // Check the whole utterance before extracting the amount or dropping command words.
+    const unsettled = /\b(?:agendad[oa]|agendamento|agendei|agendou|programad[oa]|pendente|em (?:processamento|analise)|processando|aguardando)\b/u.test(normalized)
+      || /\b(?:cancelad[oa]|cancelou|cancelamento|recusad[oa]|recusou|rejeitad[oa]|negad[oa]|falhou|falha|estorn(?:o|ad[oa]|ou)|devol(?:vid[oa]|veu|ucao))\b/u.test(normalized)
+      || /\b(?:futur[oa]|amanha|(?:vai|vou|vamos|ira|ainda falta) (?:cair|entrar|chegar|receber|mandar|depositar|ser)|sera (?:creditad[oa]|efetuad[oa]|pag[oa]|recebid[oa])|caira|entrara|receberei)\b/u.test(normalized);
+    const excluded = unsettled || /\b(?:enviei|enviar|enviado|enviada|paguei|pagar|pago|paga|transferi|saiu|pessoal)\b|\bconta\s+(?:do\s+)?cpf\b/u.test(normalized);
     const naturalReceipt = /\b(?:recebi|recebido|recebida|entrou|caiu)\b/u.test(normalized);
     const destination = /\b(?:na|no|para a|para o|pra|em)\s+(?:conta\s+(?:(?:da|de)\s+)?)?(?:empresa|farmacia|cnpj|cpnj)\b/u.test(normalized);
     const legacy = /\b(?:cnpj|cpnj)\b/u.test(normalized)
@@ -529,6 +533,15 @@ function canonicalMessage(candidate: Candidate, tokens: MessageToken[], entities
 
   while (payload.length && EDGE_FILLERS.has(payload[0].normalized)) payload.shift();
   while (payload.length && EDGE_FILLERS.has(payload[payload.length - 1].normalized)) payload.pop();
+
+  if (candidate.spec.intent === 'consultar_cotacao') {
+    const words = payload.map(token => token.normalized).join(' ');
+    const question = words.match(/^(?:(?:quem tem|qual (?:o )?fornecedor tem|qual|onde esta|onde esta o|qual e) )?(?:o )?(?:menor preco|melhor preco|mais barato|mais barata)(?: (?:de|do|da|para))?(?: |$)/u);
+    if (question) {
+      payload = payload.slice(question[0].trim().split(' ').length);
+      if (['na', 'da', 'em'].includes(payload.at(-1)?.normalized || '')) payload.pop();
+    }
+  }
 
   let money = '';
   if (candidate.spec.moneyFirst) {

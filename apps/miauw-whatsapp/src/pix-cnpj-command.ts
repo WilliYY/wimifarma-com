@@ -103,7 +103,7 @@ export function parsePixCnpjCommand(message: string): PixCnpjCommand | null {
   const informational = /[?]/u.test(message) || /\b(?:como|posso|devo|consultar|consulta)\b/u.test(normalized);
   const payerOnly = /\b(?:do|de um|de)\s+(?:cnpj|cpnj)\b/u.test(normalized)
     && !/\b(?:na|no|para|pra|em)\s+(?:conta\s+)?(?:da\s+)?(?:cnpj|cpnj|empresa|farmacia)\b/u.test(normalized);
-  if (excluded || informational || payerOnly) return null;
+  if (excluded || informational || payerOnly || hasUnsettledPixStatus(normalized)) return null;
 
   const commandText = stripPixCnpjCommandWords(raw);
   const numericAmounts = findNumericAmounts(commandText);
@@ -176,6 +176,13 @@ function invalidCommand(command: PixCnpjCommand, error: string, message: string)
     error,
     error_message: message,
   };
+}
+
+// This fallback also handles transcribed audio when the shared interpreter is unavailable.
+function hasUnsettledPixStatus(text: string): boolean {
+  return /\b(?:agendad[oa]|agendamento|agendei|agendou|programad[oa]|pendente|negad[oa]|em (?:processamento|analise)|processando|aguardando)\b/u.test(text)
+    || /\b(?:cancelad[oa]|cancelou|cancelamento|recusad[oa]|recusou|rejeitad[oa]|falhou|falha|estornad[oa]|estornou|estorno|devolvid[oa]|devolveu|devolucao)\b/u.test(text)
+    || /\b(?:futur[oa]|amanha|(?:vai|vou|vamos|ira|ainda falta) (?:cair|entrar|chegar|receber|mandar|depositar|ser)|sera (?:creditad[oa]|efetuad[oa]|pag[oa]|recebid[oa])|caira|entrara|receberei)\b/u.test(text);
 }
 
 function hasPixCnpjIntent(normalized: string): boolean {

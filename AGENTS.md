@@ -46,6 +46,8 @@ Para tarefas de arquitetura, banco, APIs, autenticacao, permissoes, seguranca, d
 
 ## Contexto atual
 
+- No Miauby, valide canal, usuário, conversa e sessão na resposta de memória. Resumos persistentes não carregam seleções, perguntas ou confirmações pendentes. Perguntas e recusas não autorizam ações. Preserve os contratos de áudio, Pix e Cotação em `docs/35-miauby-interpretacao-global.md` e `docs/36-miauby-memoria-conversacional.md`.
+- No painel Miauby Whats, o resumo diário e a conferência de créditos exigem SSO da Home ativo com login exato `adm`. A conferência é somente leitura, não guarda o extrato e não equivale a consultar o banco. Métricas do Gemini são agregadas por dia, modelo e uso. Ocorrências históricas continuam abertas até revisão. Consulte `docs/21-miauby-whatsapp.md` e `docs/16-testes.md`.
 - A Home usa sessão PHP exclusiva do navegador, com diretório privado fora do site e retenção de até 30 dias sem visita. Preserve a troca de usuário, o logout, a revalidação da conta ativa e o CSRF. Formulários vencidos voltam por 303 sem reenviar operações. Consulte `docs/11-seguranca.md`.
 - A Cotação usa PostgreSQL 19 em `cotacao-data/pg19` com montagem em `/var/lib/postgresql`. Antes de subir a versão nova em outra instalação, prepare o diretório e restaure os dados conforme `docs/09-deploy-e-ambiente.md`. Preserve o diretório 17 para recuperação. Falhas temporárias no SSO da Cotação retornam 503 sem descartar a identidade nem autorizar a operação.
 

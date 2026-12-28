@@ -4072,6 +4072,21 @@ function miauw_skill_gestao_action_reply(array $result): string
         . 'Competencia: ' . (string) ($result['competencia_mes'] ?? date('Y-m')) . '.';
 }
 
+function miauw_skill_cotacao_matches_product(string $message, array $item): bool
+{
+    // A busca ampla também encontra letras soltas em "c/30" e números de outras colunas.
+    $text = miauw_skill_normalized($message);
+    $product = miauw_skill_normalized((string) ($item['produto'] ?? ''));
+    if (preg_match('/\b(vitamina|vit)\s+([a-z]\d{0,2})\b/u', $text, $m)
+        && !preg_match('/\b(?:vitamina|vit)\.?\s+' . preg_quote($m[2], '/') . '\b(?!\s*\/)/u', $product)) {
+        return false;
+    }
+    if (preg_match('/\b(\d{8}|\d{12,14})\b/u', $text, $m)) {
+        return preg_replace('/\D/', '', (string) ($item['ean'] ?? '')) === $m[1];
+    }
+    return true;
+}
+
 function miauw_skill_cotacao_v2_lookup(string $message): ?array
 {
     $terms = miauw_skill_search_terms($message);
@@ -4082,7 +4097,7 @@ function miauw_skill_cotacao_v2_lookup(string $message): ?array
     try {
         $response = miauw_skill_cotacao_v2_internal_request('GET', '/api/internal/search', array(), array(
             'q' => implode(' ', $terms),
-            'limit' => 8,
+            'limit' => 20,
         ));
     } catch (Throwable $error) {
         error_log('Miauby Cotacao V2 lookup failed: ' . $error->getMessage());
@@ -4094,8 +4109,10 @@ function miauw_skill_cotacao_v2_lookup(string $message): ?array
     }
 
     $items = is_array($response['items'] ?? null) ? $response['items'] : array();
+    $items = array_slice(array_filter($items, static fn($item): bool =>
+        is_array($item) && miauw_skill_cotacao_matches_product($message, $item)), 0, 8);
     if (!$items) {
-        return array('COTACAO V2: nenhum item encontrado para "' . implode(', ', $terms) . '".');
+        return array('COTACAO V2: nenhum item confirmado nessa busca. Confira o EAN ou informe o produto completo.');
     }
 
     $lines = array('ITENS DE COTACAO V2 ENCONTRADOS');
@@ -6056,6 +6073,13 @@ function miauw_skill_financeiro_obs_from_message(string $message, string $catego
 function miauw_skill_financeiro_command_from_message(string $message): ?array
 {
     $normalized = miauw_skill_normalized($message);
+    // O interpretador pode estar indisponível. Nunca proponha uma entrada incerta no fallback.
+    if (preg_match('/\b(?:pix|cnpj|cpnj)\b/u', $normalized)
+        && (preg_match('/\b(?:nao|nunca|negad[oa]|agendad[oa]|agendamento|agendei|agendou|programad[oa]|pendente|em (?:processamento|analise)|processando|aguardando)\b/u', $normalized)
+            || preg_match('/\b(?:cancelad[oa]|cancelou|cancelamento|recusad[oa]|recusou|rejeitad[oa]|falhou|falha|estorn(?:o|ad[oa]|ou)|devol(?:vid[oa]|veu|ucao))\b/u', $normalized)
+            || preg_match('/\b(?:futur[oa]|amanha|(?:vai|vou|vamos|ira|ainda falta) (?:cair|entrar|chegar|receber|mandar|depositar|ser)|sera (?:creditad[oa]|efetuad[oa]|pag[oa]|recebid[oa])|caira|entrara|receberei)\b/u', $normalized))) {
+        return null;
+    }
 
     if (preg_match('/^\s*(como|onde|quando|qual|quais|quanto|quantos|por que|porque|posso|devo|explica|ensina)\b/iu', $normalized)) {
         return null;

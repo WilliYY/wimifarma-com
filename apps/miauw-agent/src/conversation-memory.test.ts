@@ -329,6 +329,53 @@ test('entende pronomes, posicoes visuais e desambigua antes de cancelar', () => 
   assert.equal(confirmed.state.pendingSelection, null);
 });
 
+test('recusa, pergunta ou troca de assunto desfazem a seleção de cancelamento antes de outro ordinal', () => {
+  for (const channel of ['internal', 'whatsapp'] as const) {
+    const options = { ...identity, channel, now: NOW };
+    const state = applyConversationEffect(emptyConversationState(options, NOW), {
+      topic: 'encomendas',
+      recentEntities: [
+        { index: 1, type: 'encomenda', id: '1', label: 'Item A' },
+        { index: 2, type: 'encomenda', id: '2', label: 'Item B' },
+      ],
+    }, NOW);
+    const asked = resolveConversationMessage('cancela ela', state, options);
+    assert.equal(asked.state.pendingSelection?.entities.length, 2);
+    for (const message of ['não', 'não cancela a segunda', 'Miauby, deixa quieto', 'a segunda?', 'posso cancelar a segunda?']) {
+      const stopped = resolveConversationMessage(message, asked.state, options);
+      assert.equal(stopped.status, 'reply', message);
+      assert.equal(stopped.state.pendingSelection, null, message);
+      assert.equal(stopped.state.pendingAction, null, message);
+      const next = resolveConversationMessage('o segundo', stopped.state, options);
+      assert.equal(next.status, 'selected', message);
+      assert.equal(next.state.pendingAction, null, message);
+    }
+    const pending = resolveConversationMessage('o segundo', asked.state, options);
+    assert.equal(pending.status, 'pending_action');
+    const question = resolveConversationMessage('pode fazer?', pending.state, options);
+    assert.equal(question.reason, 'pending_action_waiting');
+    assert.equal(question.state.pendingAction?.id, pending.pendingAction?.id);
+    const rejected = resolveConversationMessage('não, cancela', question.state, options);
+    assert.equal(rejected.status, 'reject');
+    assert.notEqual(resolveConversationMessage('sim', rejected.state, options).status, 'confirm');
+    assert.equal(resolveConversationMessage('não faça', pending.state, options).status, 'reject');
+    const freshRead = resolveConversationMessage('quais encomendas tem?', asked.state, options);
+    assert.equal(freshRead.reason, 'explicit_encomenda_read');
+
+    for (const switched of [
+      freshRead.state,
+      resolveConversationMessage('Miauby falta losartana', asked.state, options).state,
+      applyConversationEffect(asked.state, { topic: 'falteiro' }, NOW),
+      applyConversationEffect(pending.state, { recentEntities: [], pendingAction: null }, NOW),
+    ]) {
+      assert.equal(switched.pendingSelection, null);
+      assert.equal(switched.lastCreatedEntity, null);
+      assert.equal(switched.recentEntities.length, 0);
+      assert.equal(resolveConversationMessage('o segundo', switched, options).selectedEntity, null);
+    }
+  }
+});
+
 test('continua Falteiro e Cashback apenas com marcadores contextuais seguros', () => {
   const falteiro = resolveConversationMessage('Miauby falta losartana', null, { ...identity, now: NOW });
   const nextProduct = resolveConversationMessage('e amitriptilina', falteiro.state, { ...identity, now: NOW });
@@ -340,6 +387,10 @@ test('continua Falteiro e Cashback apenas com marcadores contextuais seguros', (
   const nextCashback = resolveConversationMessage('agora 42', cashback.state, { ...identity, now: NOW });
   assert.equal(nextCashback.reason, 'topic_continuation');
   assert.match(nextCashback.message, /cashback 42/i);
+  assert.notEqual(resolveConversationMessage('agora 42?', cashback.state, { ...identity, now: NOW }).reason, 'topic_continuation');
+  for (const answer of ['não precisa mais', 'e não coloca mais isso', 'nem mais um']) {
+    assert.notEqual(resolveConversationMessage(answer, falteiro.state, { ...identity, now: NOW }).reason, 'topic_continuation', answer);
+  }
 
   const unsafeBareNumber = resolveConversationMessage('42', cashback.state, { ...identity, now: NOW });
   assert.equal(unsafeBareNumber.reason, 'active_conversation');

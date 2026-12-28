@@ -1,5 +1,13 @@
 # 35 - Interpretacao global de comandos do Miauby
 
+## Interpretação de pagamentos e consultas
+
+O interpretador verifica a frase inteira antes de extrair o valor de um Pix. Menções a agendamento, operação futura, pendência, falha, cancelamento, recusa, devolução e estorno impedem proposta de entrada. Os leitores locais do WhatsApp e do PHP repetem a proteção quando a interpretação central está indisponível. Perguntas, negação e destino pessoal continuam protegidos. Uma transcrição sinalizada como inaudível ou ininteligível não vira comando, mesmo sem duração informada.
+
+Perguntas como “quem tem o menor preço de vitamina C na cotação?” seguem como consulta de baixo risco. A busca mantém o produto e o canal usa o vencedor fornecido pela Cotação. No PHP, o filtro adicional evita confundir vitaminas pela indicação de quantidade e valida o EAN completo.
+
+O simulador local `npm run simulate --prefix apps/miauw-agent` cobre 406 interpretações sintéticas nos canais interno e WhatsApp. As comparações usam estado e comando final esperado. Não há contato externo, envio ou escrita no Financeiro.
+
 ## Objetivo
 
 Centralizar a interpretacao dos comandos do Miauby Interno e do Miauby WhatsApp para que intencao e parametros sejam reconhecidos na mensagem inteira, sem depender da posicao das palavras, de maiusculas/minusculas ou de uma lista de permutacoes de regex.

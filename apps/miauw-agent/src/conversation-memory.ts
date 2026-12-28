@@ -125,7 +125,8 @@ const DEFAULT_PERSISTENT_MEMORY_TTL_SECONDS = 24 * 60 * 60;
 const MAX_RECENT_ENTITIES = 20;
 const RESET_PATTERN = /^(?:miauby\s+)?(?:encerra(?:\s+(?:a\s+)?conversa)?|sair(?:\s+do\s+miauby)?|limpa(?:r)?\s+(?:o\s+)?contexto)$/u;
 const CONFIRM_PATTERN = /^(?:sim|s|ss|pode|pode\s+sim|pode\s+fazer|confirmo|confirma|isso|isso\s+mesmo|e\s+esse|esse\s+mesmo|beleza|blz|ok|okay|correto|faz|faz\s+sim|manda|vai|vai\s+sim)$/u;
-const REJECT_PATTERN = /^(?:nao|n|nn|nao\s+quero|deixa|deixa\s+quieto|nao\s+precisa|cancela|esquece|melhor\s+nao|volta)$/u;
+const REJECT_PATTERN = /^(?:nao(?:\s+(?:quero|precisa|faz|faca|execute|confirme|obrigad[oa]|nao|deixa\s+quieto))?|n|nn|deixa|deixa\s+quieto|cancelar?|esquece|melhor\s+nao|volta)$/u;
+const NEGATION_PATTERN = /\b(?:nao|nunca|nem)\b/u;
 const CANCEL_REFERENCE_PATTERN = /\b(?:cancela|cancelar|remove|remover|exclui|excluir)\b/u;
 const REFERENCE_PATTERN = /\b(?:esse|essa|estes|estas|este|esta|ele|ela|eles|elas|dele|dela|deles|delas|isso|esse\s+ai|essa\s+ai)\b/u;
 const ENCOMENDA_READ_PATTERN = /\b(?:encomendas?|encomendad[oa]s?)\b/u;
@@ -232,16 +233,20 @@ export function resolveConversationMessage(
   }
 
   const pendingAction = validPendingAction(state.pendingAction, now);
+  const question = /[?？]/u.test(original);
+  const cancellation = CANCEL_REFERENCE_PATTERN.test(normalized);
+  const refusal = REJECT_PATTERN.test(normalized.replace(/^(?:miauby|miauw|miau)\s+/u, ''))
+    || (cancellation && NEGATION_PATTERN.test(normalized));
   if (state.pendingAction && !pendingAction) {
     state = touch({ ...state, pendingAction: null }, now, conversationTtl);
   }
   if (pendingAction) {
-    if (CONFIRM_PATTERN.test(normalized)) {
-      state = touch({ ...state, pendingAction: null, pendingSelection: null }, now, conversationTtl);
+    if (!question && CONFIRM_PATTERN.test(normalized)) {
+      state = touch({ ...state, pendingAction: null, pendingSelection: null, pendingQuestion: null }, now, conversationTtl);
       return resolution('confirm', 'pending_action_confirmed', original, '', state, null, pendingAction);
     }
-    if (REJECT_PATTERN.test(normalized)) {
-      state = touch({ ...state, pendingAction: null, pendingSelection: null }, now, conversationTtl);
+    if (!question && refusal) {
+      state = touch({ ...state, pendingAction: null, pendingSelection: null, pendingQuestion: null }, now, conversationTtl);
       return resolution('reject', 'pending_action_rejected', original, 'Cancelado. Nenhuma acao foi executada.', state, null, pendingAction);
     }
     return resolution(
@@ -255,8 +260,24 @@ export function resolveConversationMessage(
     );
   }
 
-  if (isEncomendaRead(normalized, original)) {
-    state = touch({ ...state, currentTopic: 'encomendas', lastIntent: 'consultar_encomendas' }, now, conversationTtl);
+  const pendingSelection = validPendingSelection(state.pendingSelection, now);
+  if (state.pendingSelection && !pendingSelection) {
+    state = touch({ ...state, pendingSelection: null }, now, conversationTtl);
+  }
+  // Não deixe uma recusa ou pergunta virar escolha implícita de uma ação anterior.
+  if ((pendingSelection && (refusal || NEGATION_PATTERN.test(normalized)))
+    || (cancellation && NEGATION_PATTERN.test(normalized))) {
+    state = touch({ ...state, pendingSelection: null, pendingQuestion: null }, now, conversationTtl);
+    return resolution('reply', 'selection_rejected', original, 'Nenhuma ação foi executada.', state);
+  }
+  const readOrders = isEncomendaRead(normalized, original);
+  if (question && (cancellation || (!readOrders && cleanText(pendingSelection?.intent, 100).startsWith('cancelar_')))) {
+    state = touch({ ...state, pendingSelection: null }, now, conversationTtl);
+    return resolution('reply', 'cancellation_question', original, 'Nenhuma ação foi executada. Para cancelar, informe o item.', state);
+  }
+
+  if (readOrders) {
+    state = touch({ ...clearReferences(state), currentTopic: 'encomendas', lastIntent: 'consultar_encomendas' }, now, conversationTtl);
     return resolution('route', 'explicit_encomenda_read', original, '', state);
   }
 
@@ -284,10 +305,6 @@ export function resolveConversationMessage(
     return resolution('route', 'explicit_intent', explicit.canonical_message || original, '', state, null, null, explicit, original);
   }
 
-  const pendingSelection = validPendingSelection(state.pendingSelection, now);
-  if (state.pendingSelection && !pendingSelection) {
-    state = touch({ ...state, pendingSelection: null }, now, conversationTtl);
-  }
   const candidates = pendingSelection?.entities || state.recentEntities;
   const selected = selectRecentEntity(normalized, candidates)
     || (REFERENCE_PATTERN.test(normalized) ? sanitizeEntity(state.lastCreatedEntity) : null);
@@ -380,13 +397,21 @@ export function applyConversationEffect(
   now = new Date(),
   ttlSeconds = DEFAULT_CONVERSATION_TTL_SECONDS,
 ): MiaubyConversationState {
-  const state = sanitizeState(inputState, inputState, validDate(now), ttlSeconds);
+  const current = sanitizeState(inputState, inputState, validDate(now), ttlSeconds);
+  const topic = cleanText(effect.topic, 80) || current.currentTopic;
+  const state = topic !== current.currentTopic
+    ? clearReferences(current)
+    : { ...current };
+  if (effect.recentEntities !== undefined) {
+    state.lastCreatedEntity = null;
+    state.pendingSelection = null;
+  }
   const recentEntities = effect.recentEntities === undefined
     ? state.recentEntities
     : sanitizeEntities(effect.recentEntities);
   return touch({
     ...state,
-    currentTopic: cleanText(effect.topic, 80) || state.currentTopic,
+    currentTopic: topic,
     lastIntent: cleanText(effect.intent, 100) || state.lastIntent,
     lastFilters: effect.filters === undefined ? state.lastFilters : sanitizeFilters(effect.filters),
     recentEntities,
@@ -399,6 +424,13 @@ export function applyConversationEffect(
   }, validDate(now), ttlSeconds);
 }
 
+function clearReferences(state: MiaubyConversationState): MiaubyConversationState {
+  return {
+    ...state, lastIntent: '', lastFilters: {}, recentEntities: [],
+    lastCreatedEntity: null, pendingSelection: null, pendingQuestion: null,
+  };
+}
+
 function explicitInterpretation(message: string, channel: SemanticChannel): SemanticInterpretation {
   return interpretSemanticCommand(message, { channel });
 }
@@ -409,9 +441,10 @@ function applySemantic(
   now: Date,
   ttlSeconds: number,
 ): MiaubyConversationState {
+  const topic = topicFor(semantic.intent, semantic.module);
   return touch({
-    ...state,
-    currentTopic: topicFor(semantic.intent, semantic.module),
+    ...(topic === state.currentTopic ? state : clearReferences(state)),
+    currentTopic: topic,
     lastIntent: semantic.intent,
     lastFilters: Object.fromEntries(semantic.entities.map((entity) => [entity.type, entity.value])),
     pendingSelection: null,
@@ -467,6 +500,7 @@ function selectionIndex(normalized: string): number {
 function continuationProduct(message: string): string {
   if (/[?？]/u.test(String(message || ''))) return '';
   const normalized = normalize(message);
+  if (NEGATION_PATTERN.test(normalized) || CANCEL_REFERENCE_PATTERN.test(normalized)) return '';
   if (!/^(?:e\s+)|\b(?:tambem|mais)\b/.test(normalized)) return '';
   const candidate = String(message || '')
     .replace(/\b(?:tamb[eé]m|mais)\b/giu, ' ')
@@ -481,6 +515,7 @@ function continuationProduct(message: string): string {
 }
 
 function continuationCashbackAmount(message: string): string {
+  if (/[?？]/u.test(message)) return '';
   const match = normalize(message).match(/^(?:agora|outro|outra|mais\s+um|mais\s+uma)\s+(?:de\s+)?(?:r\s*)?(\d{1,7}(?:[.,]\d{1,2})?)$/u);
   return match?.[1] || '';
 }

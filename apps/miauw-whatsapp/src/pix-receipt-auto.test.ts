@@ -46,6 +46,47 @@ test('ausencia explicita de agendamento nao contradiz Pix concluido', () => {
   }
 });
 
+test('texto de falha ou simulação prevalece sobre status completed do OCR', () => {
+  for (const text of [
+    'Para: Empresa Fictícia - Pix não realizado',
+    'Favorecido: Loja Teste Situação da transferência: em processamento',
+    'Recebedor: Empresa Exemplo | Resultado: aguardando autorização',
+    'Não foi possível concluir a transferência.',
+    'Transferência não pôde ser efetivada.',
+    'Status: pa\u200Bgamento pen\u200Bdente',
+    'Pix em análise de segurança',
+    'Comprovante de simulação de Pix',
+    'Este documento não vale como comprovante de pagamento.',
+    'Comprovante sem valor financeiro',
+  ]) assert.equal(canAutomaticallyRegisterPixReceipt('completed', text), false, text);
+});
+
+test('inconsistência entre IDs, valores ou datas explícitos não autoriza o lançamento', () => {
+  const receipt = {
+    amount: 1234.56,
+    endToEndId: 'E00000000202611241500000000TST01',
+    autoEvidence: { paidDate: '2026-11-24' },
+  };
+  const id = receipt.endToEndId;
+  for (const text of [
+    'Pix concluído. Valor do Pix: R$ 1.234,57',
+    'Valor transferido: R$ 1234,56\nValor pago: R$ 10,00',
+    'Data do pagamento: 25/11/2026',
+    'Data e hora da transferência: 23/11/2026 às 23:59',
+    'ID da transação: ' + id.slice(0, -1) + '2',
+    'ID: ' + id + '\nE2E: ' + id.slice(0, -1) + '2',
+  ]) assert.equal(canAutomaticallyRegisterPixReceipt('completed', text, receipt), false, text);
+  for (const text of [
+    'Valor pago: R$ 1.234,56\nSaldo: R$ 89,90\nValor da tarifa: R$ 0,00',
+    'Data do pagamento: 24/11/2026\nData de emissão: 25/11/2026',
+    'ID: ' + id.toLowerCase() + '\nEndToEnd: ' + id,
+    'Pagador: Exemplo LTDA\nRecebedor: Teste\nPix efetuado',
+  ]) assert.equal(canAutomaticallyRegisterPixReceipt('completed', text, receipt), true, text);
+  assert.equal(canAutomaticallyRegisterPixReceipt('completed', 'ID Pix: ' + id, {
+    ...receipt, endToEndId: id.slice(0, -2),
+  }), false);
+});
+
 test('nome de recebedor ou pagador nao determina o status', () => {
   for (const label of ['Recebedor', 'Favorecido', 'Destinatário', 'Destino', 'Para', 'Pagador']) {
     assert.equal(canAutomaticallyRegisterPixReceipt('completed', `Pix concluído\n${label}: Agendamento Pendente Ltda`), true);

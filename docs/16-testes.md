@@ -1,5 +1,12 @@
 # 16 - Testes
 
+## Regressões do Miauby
+
+- Execute `npm run check` e `npm test` em `apps/miauw-agent` e `apps/miauw-whatsapp`. O primeiro inclui o contrato de personalidade. Para repetir apenas os 406 casos de interpretação, use `npm run simulate --prefix apps/miauw-agent` na raiz. São 20 combinações de canal e valor com 20 frases cada, além de seis consultas de Cotação.
+- Verifique isolamento da memória, recusa de comandos, áudio incompleto, estados e inconsistências do Pix e consulta com card negado, empate e falha de API. Use dados sintéticos e mantenha o Financeiro simulado.
+- As regressões do painel exercitam a rota de conferência com CSRF, SSO ausente, colaborador, perfil genérico e mestre. Cobrem também entradas repetidas, divergentes, inválidas e sem correspondência, ausência de dados brutos na resposta, contagem de tokens e separação temporal de alertas. No VPS, verifique a leitura agregada dos sete dias e a integração interna autenticada.
+- Execute `php /var/www/html/miauw/miauw-evals.php` com as dependências PHP, banco e arquivos públicos disponíveis. Um contêiner sem acesso às dependências não executa toda a suíte.
+
 ## Home, XP e Cotação
 
 - Em uma cópia isolada, rode `php -S 127.0.0.1:18712 -t site` e `php scripts/test-home-idle.php`. O teste envia oito formulários expirados e verifica 303, aviso único e F5. Para a sessão de dez horas, use `WF_TEST_HOME_ISOLATED=1` no cliente CLI, a mesma pasta temporária do servidor e um core de teste com a conta fictícia ativa `idle_test`. Configure um segredo SSO descartável no servidor. Nunca use sessões ou dados de produção nesse teste.

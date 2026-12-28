@@ -54,3 +54,21 @@ test('nao aceita negacao, pergunta, envio, pagamento ou conta pessoal como entra
     assert.equal(parsePixCnpjCommand(message), null, message);
   }
 });
+
+test('texto e áudio transcrito não geram entrada para Pix futuro, incompleto ou revertido', () => {
+  for (const status of [
+    'agendado', 'agendamento', 'programado', 'pendente', 'em processamento', 'processando',
+    'aguardando confirmação', 'em análise', 'cancelado', 'recusado', 'estornado', 'estornou',
+    'devolvido', 'o banco devolveu', 'devolução', 'rejeitado', 'falhou', 'futuro',
+    'vai cair', 'ainda vai entrar', 'será creditado', 'vou receber', 'amanhã',
+  ]) {
+    for (const message of [
+      `miauby pix cnpj 30 Sueli ${status}`,
+      `${status}, recebi um pix de 30 na conta da farmácia`,
+    ]) {
+      assert.equal(parsePixCnpjCommand(message), null, message);
+    }
+  }
+  assert.equal(parsePixCnpjCommand('pix cnpj 30 Sueli obs venda de ontem')?.amount_cents, 3000);
+  assert.equal(parsePixCnpjCommand('recebi pix de 30 na empresa hoje')?.amount_cents, 3000);
+});

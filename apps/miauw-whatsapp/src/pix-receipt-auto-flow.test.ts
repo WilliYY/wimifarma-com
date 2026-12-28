@@ -18,6 +18,7 @@ function fixture(writesEnabled = true) {
   const row = { id: 'event-test', trace_id: 'trace-test', sender_phone_mask: '***', payload_summary: {} };
   const extraction = {
     paymentStatus: 'completed',
+    amount: 25.90,
     rawText: 'Pix efetuado com sucesso.',
     autoEvidence: { paidDate: '2026-11-24', amountConfidence: 0.95, payerConfidence: 0.92, targetConfidence: 0.99 },
     endToEndId: 'E00000000202611241500000000TST01',
@@ -79,6 +80,10 @@ test('comprovante concluído grava com responsável institucional, data do Pix e
 test('não aciona o Financeiro para agendamento, destino incerto ou data inválida', async () => {
   const cases = [
     { receipt: { paymentStatus: 'scheduled' }, reason: 'pix_receipt_payment_unconfirmed' },
+    { receipt: { rawText: 'Para: Empresa Exemplo - Pix não efetuado' }, reason: 'pix_receipt_payment_unconfirmed' },
+    { receipt: { rawText: 'Valor pago: R$ 25,91' }, reason: 'pix_receipt_payment_unconfirmed' },
+    { receipt: { rawText: 'Data da transferência: 25/11/2026' }, reason: 'pix_receipt_payment_unconfirmed' },
+    { receipt: { rawText: 'ID Pix: E00000000202611241500000000TST02' }, reason: 'pix_receipt_payment_unconfirmed' },
     { target: { cnpjMatch: false }, reason: 'pix_receipt_payment_unconfirmed' },
     { evidence: { paidDate: '2026-02-31' }, reason: 'pix_receipt_paid_date_unconfirmed' },
     { evidence: { paidDate: '2026-11-26' }, reason: 'pix_receipt_paid_date_unconfirmed' },

@@ -66,7 +66,17 @@ Toda resposta textual final do Miauby Interno e do Miauby WhatsApp passa por um 
 
 Cada resolucao devolve diagnostico estruturado com `rawMessage`, `sessionActive`, `pendingAction`, `currentTopic`, `resolvedIntent`, `contextUsed`, `referencedEntity` e `confidence`. O WhatsApp anexa esses campos ao resumo interno do evento e o Interno registra trace operacional. O texto e limitado no log; o estado continua isolado e nunca substitui a reconsulta do modulo oficial.
 
+## Proteção de contexto em texto e transcrição
+
+O cliente do WhatsApp verifica canal, usuário, conversa e sessão antes de enviar o estado e ao receber uma resolução ou atualização. Um estado de outra sessão não segue ao agente. Respostas incompatíveis são descartadas. O resumo persistente pertence apenas ao usuário e canal atuais e não pode conter identidade de sessão, ação, escolha ou pergunta pendente.
+
+Ao trocar de assunto, o agente descarta a lista, a seleção e os filtros anteriores. Uma lista nova substitui as referências da anterior. Se a pessoa recusar um cancelamento enquanto escolhe um item, dizer depois `o segundo` apenas seleciona o item. Perguntas como `pode fazer?` não confirmam operações. As mesmas regras valem para texto digitado e transcrito quando a pontuação estiver presente. O agente não usa o tom da voz para deduzir se a frase é uma pergunta.
+
 ## Validacao obrigatoria
+
+- Recusar a escolha com `não cancela a segunda`, consultar `o segundo` e verificar que não há ação pendente.
+- Conferir que `não precisa mais` no Falteiro e `agora 42?` no Cashback não viram novos comandos por continuação.
+- Simular resposta com outro usuário, canal, conversa ou sessão e conferir o descarte sem reaproveitar a resposta.
 
 - consulta de Encomendas seguida de filtro por Maria;
 - lista de tres itens seguida de `o segundo`, `2` e `o ultimo`;

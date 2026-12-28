@@ -53,7 +53,7 @@ class FakePool {
   }
 }
 
-function reserve(pool: FakePool, changes: Partial<typeof input> = {}) {
+function reserve(pool: FakePool, changes: Partial<typeof input> & { rawText?: string } = {}) {
   return reservePixReceiptIdentity(pool as unknown as Pick<Pool, 'connect'>, { ...input, ...changes });
 }
 
@@ -73,6 +73,29 @@ test('reenvio recupera chave reservada mesmo sem resultado financeiro conhecido'
   assert.equal(await reserve(pool), key);
   assert.equal(await reserve(pool, { mediaFingerprint: '' }), key);
   assert.equal(pool.rows.size, 2);
+});
+
+test('ID Pix rotulado no texto evita duplicar arquivos diferentes sem o ID estruturado', async () => {
+  const pool = new FakePool();
+  const id = 'E00000000202611241500000000TST01';
+  const original = await reserve(pool, { endToEndId: '', rawText: 'ID da transação: ' + id });
+  assert.equal(original, pixReceiptAutoIdempotencyKey(id, ''));
+  assert.equal(await reserve(pool, { endToEndId: '', mediaFingerprint: 'b'.repeat(64), rawText: 'E2E: ' + id }), original);
+  assert.equal(await reserve(pool, { endToEndId: id, mediaFingerprint: 'c'.repeat(64) }), original);
+  assert.equal(pool.rows.size, 4);
+  assert.equal(JSON.stringify([...pool.rows]).includes(id), false);
+  // A mera coincidência de valor e data não une duas transferências.
+  const other = await reserve(pool, { endToEndId: '', mediaFingerprint: 'd'.repeat(64), rawText: 'Descrição: ' + id });
+  assert.notEqual(other, original);
+});
+
+test('IDs Pix conflitantes não reservam nenhuma identidade no banco', async () => {
+  const pool = new FakePool();
+  const id = 'E00000000202611241500000000TST01';
+  const other = 'E00000000202611241500000000TST02';
+  assert.equal(await reserve(pool, { endToEndId: id, rawText: 'End to End ID: ' + other }), null);
+  assert.equal(await reserve(pool, { endToEndId: '', rawText: 'E2E: ' + id + '\nID: ' + other }), null);
+  assert.equal(pool.clients.length, 0);
 });
 
 test('novo E2E em arquivo repetido propaga a chave original', async () => {

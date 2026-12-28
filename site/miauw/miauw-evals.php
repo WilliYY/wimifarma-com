@@ -720,6 +720,9 @@ miauw_eval_add('modelo_rota_fast_smart_boss', static function (): void {
 });
 
 miauw_eval_add('intent_financeiro_lancamento', static function (): void {
+    foreach (array('agendado', 'estornou', 'cancelado', 'pendente', 'em processamento', 'devolvido', 'vai cair amanhã') as $state) {
+        miauw_eval_assert_same(null, miauw_skill_financeiro_command_from_message('pix cnpj 30 ' . $state), 'Pix sem crédito confirmado deve parar no fallback');
+    }
     $command = miauw_skill_financeiro_command_from_message('lancar sangria R$ 30,00 responsavel Maria observacao troco do caixa');
 
     miauw_eval_assert(is_array($command), 'Comando financeiro nao foi detectado.');
@@ -836,6 +839,9 @@ miauw_eval_add('fase6_dados_incompletos_pedem_contexto', static function (): voi
     miauw_eval_assert_contains('produto', (string) ($missingProduct['text'] ?? ''), 'Encomenda sem produto precisa pedir produto.');
 
     $emptyQuoteLookup = implode("\n", miauw_skill_cotacao_lookup(''));
+    miauw_eval_assert(!miauw_skill_cotacao_matches_product('cotacao vitamina c', array('produto' => 'Vitamina D c/30')), 'Nao confundir a vitamina com a quantidade.');
+    miauw_eval_assert(miauw_skill_cotacao_matches_product('cotacao vitamina c', array('produto' => 'Vitamina C 500 mg')), 'Preservar a vitamina consultada.');
+    miauw_eval_assert(!miauw_skill_cotacao_matches_product('cotacao 7890000000001', array('ean' => '7890000000002')), 'Exigir o EAN solicitado.');
     miauw_eval_assert_contains('informe EAN, produto ou categoria', $emptyQuoteLookup, 'Busca de Cotacao sem produto precisa pedir termo de busca.');
 
     miauw_eval_reset_action_state();

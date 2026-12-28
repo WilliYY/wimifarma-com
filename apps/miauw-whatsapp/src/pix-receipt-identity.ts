@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { pixReceiptAutoIdempotencyKey } from './pix-receipt-auto.js';
+import { pixReceiptAutoIdempotencyKey, resolveReceiptEndToEndId } from './pix-receipt-auto.js';
 
 export const PIX_RECEIPT_IDENTITY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS miauw_whatsapp_pix_receipt_identity_aliases (
@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS miauw_whatsapp_pix_receipt_identity_aliases (
 
 type PixReceiptIdentityInput = {
   endToEndId: string;
+  rawText?: string;
   mediaFingerprint: string;
   amountCents: number;
   paidDate: string;
@@ -22,7 +23,9 @@ export async function reservePixReceiptIdentity(
   pool: Pick<Pool, 'connect'>,
   input: PixReceiptIdentityInput,
 ): Promise<string | null> {
-  const endToEndAlias = pixReceiptAutoIdempotencyKey(input.endToEndId, '');
+  const receiptId = resolveReceiptEndToEndId(input.endToEndId, input.rawText ?? '');
+  if (receiptId === null) return null;
+  const endToEndAlias = pixReceiptAutoIdempotencyKey(receiptId, '');
   const fileAlias = pixReceiptAutoIdempotencyKey('', input.mediaFingerprint);
   const aliases = [...new Set([endToEndAlias, fileAlias].filter(Boolean))].sort();
   if (!aliases.length || !Number.isSafeInteger(input.amountCents) || input.amountCents <= 0) return null;
