@@ -2,7 +2,9 @@
 
 ## Uso
 
-A lista compartilhada aparece abaixo dos cartões. **+ Nova tarefa** abre o título e a observação opcional. Confirme pelo botão com o visto ou com Enter no título. Escape cancela. **Editar** altera os dois campos. O círculo na lateral conclui a tarefa após a confirmação do servidor. O histórico mantém a observação, o autor, a data de criação e quem concluiu. O efeito de conclusão respeita movimento reduzido.
+A lista compartilhada aparece abaixo dos cartões. **+ Nova tarefa** abre o título e a observação opcional. Confirme pelo botão com o visto ou com Enter no título. Escape cancela. **Editar** altera os dois campos. Em telas estreitas, use o lápis. O botão com o visto à esquerda conclui a tarefa após a confirmação do servidor. O histórico mantém a observação, o autor, a data de criação e quem concluiu.
+
+O painel usa ilustrações locais em pixel art, com relevo em CSS. O céu do cabeçalho está em `site/assets/home-tasks-sky.svg` e os ícones estão em `site/assets/home-tasks-pixel.svg`. O gatinho aparece após a consulta retornar uma lista vazia. O efeito de conclusão respeita movimento reduzido. Ao publicar mudanças visuais, atualize as referências de versão da Home e confira os dois SVGs, o CSS e o JavaScript por GET.
 
 A lista aberta começa pela tarefa mais antiga. Em caso de empate, usa o ID menor. O histórico começa pela última conclusão. O horário é exibido em São Paulo. O tempo decorrido desde a criação usa o relógio do servidor. Verde indica menos de 24 horas, amarelo indica de 24 até antes de 48 horas e vermelho indica 48 horas ou mais. Editar preserva a data original. Uma legenda curta acompanha a cor.
 

@@ -2462,8 +2462,8 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
         <script src="/ponto.js?v=10" type="module"></script>
     <?php endif; ?>
     <?php if ($homeShowTasks): ?>
-        <link rel="stylesheet" href="/assets/home-tasks.css?v=1">
-        <script src="/assets/home-tasks.js?v=1" defer></script>
+        <link rel="stylesheet" href="/assets/home-tasks.css?v=2">
+        <script src="/assets/home-tasks.js?v=2" defer></script>
     <?php endif; ?>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
     <link rel="preload" as="image" type="image/svg+xml" fetchpriority="high" href="<?php echo wf_home_e($homeLogoUrl); ?>">

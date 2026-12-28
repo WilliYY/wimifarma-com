@@ -184,7 +184,9 @@
         get('count').textContent = data.activeCount;
         get('count').hidden = false;
         get('empty').hidden = total > 0;
-        get('empty').textContent = viewingHistory ? 'Nenhuma tarefa concluída ainda.' : 'Tudo em dia. Nenhuma tarefa aberta.';
+        get('empty').querySelector('svg').removeAttribute('hidden');
+        get('empty-title').textContent = viewingHistory ? 'Histórico vazio' : 'Tudo em dia!';
+        get('empty-detail').textContent = viewingHistory ? 'Nenhuma tarefa concluída ainda.' : 'Nenhuma tarefa aberta.';
         get('range').textContent = (offset + 1) + '–' + (offset + rows.length) + ' de ' + total;
         get('pages').hidden = total <= pageSize;
         syncButtons();

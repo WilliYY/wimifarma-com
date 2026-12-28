@@ -10,16 +10,16 @@ if (!isset($homeTasksCsrf, $homeTasksUserId)) {
     <div class="wf-tasks-head">
         <h2>
             <button id="wf-tasks-active" type="button" aria-pressed="true" aria-controls="wf-tasks-list">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 2 2 4-5M12 6h9M3 15l2 2 4-5M12 15h9"/></svg>
+                <svg class="wf-task-pixel" viewBox="0 0 32 32" aria-hidden="true"><use href="/assets/home-tasks-pixel.svg?v=1#book"/></svg>
                 Tarefas <span id="wf-tasks-count" hidden></span>
             </button>
         </h2>
         <button id="wf-tasks-history" type="button" aria-pressed="false" aria-controls="wf-tasks-list">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v5l3 2"/></svg>
+            <svg class="wf-task-glyph" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 1h8v2h3v3h2v8h-2v3h-3v2H6v-2H3v-3H1V6h2V3h3zm0 2v2H5v1H3v8h2v1h1v2h8v-2h1v-1h2V6h-2V5h-1V3z" fill-rule="evenodd"/><path d="M9 5h2v5h3v2H9z"/></svg>
             Histórico
         </button>
         <button id="wf-tasks-add" class="wf-tasks-primary" type="button" aria-expanded="false" aria-controls="wf-tasks-editor">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <svg class="wf-task-glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1h4v5h5v4h-5v5H6v-5H1V6h5z"/></svg>
             Nova tarefa
         </button>
     </div>
@@ -42,7 +42,10 @@ if (!isset($homeTasksCsrf, $homeTasksUserId)) {
         <span id="wf-tasks-message"></span>
         <button id="wf-tasks-retry" type="button" hidden>Atualizar</button>
     </div>
-    <p id="wf-tasks-empty">Carregando tarefas…</p>
+    <div id="wf-tasks-empty">
+        <svg class="wf-task-pixel" viewBox="0 0 64 48" aria-hidden="true" hidden><use href="/assets/home-tasks-pixel.svg?v=1#cat"/></svg>
+        <div><strong id="wf-tasks-empty-title">Carregando tarefas…</strong><p id="wf-tasks-empty-detail"></p></div>
+    </div>
     <ul id="wf-tasks-list" aria-label="Tarefas abertas"></ul>
     <div id="wf-tasks-pages" hidden>
         <button id="wf-tasks-prev" type="button">Anterior</button>
@@ -52,7 +55,7 @@ if (!isset($homeTasksCsrf, $homeTasksUserId)) {
     <template id="wf-task-template">
         <li class="wf-task">
             <button class="wf-task-complete" type="button">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7 12 3.5 3.5L17 9"/></svg>
+                <svg class="wf-task-glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 7h3v2h2V7h2V5h2V3h2V1h3v4h-2v2h-2v2H9v2H7v2H5v-2H3V9H1z"/></svg>
             </button>
             <div class="wf-task-body">
                 <strong class="wf-task-title"></strong>
@@ -61,7 +64,7 @@ if (!isset($homeTasksCsrf, $homeTasksUserId)) {
             </div>
             <span class="wf-task-age"></span>
             <button class="wf-task-edit" type="button">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15 12-12a2.8 2.8 0 0 1 4 4L8 19l-5 1 1-5Zm10-10 4 4"/></svg>
+                <svg class="wf-task-pixel" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/home-tasks-pixel.svg?v=1#quill"/></svg>
                 <span>Editar</span>
             </button>
         </li>
