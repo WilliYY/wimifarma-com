@@ -2999,7 +2999,7 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
             width: min(430px, 100%);
             min-height: 104px;
             display: grid;
-            grid-template-columns: 74px minmax(0, 1fr);
+            grid-template-columns: 70px minmax(0, 1fr);
             gap: 13px;
             align-items: center;
             padding: 12px 14px;
@@ -3018,12 +3018,13 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
         .wf-user-xp-link { color: #bfe6ff; margin-left: auto; }
 
         .wf-user-xp-avatar {
-            width: 64px;
-            height: 64px;
+            width: 68px;
+            height: 68px;
             display: grid;
+            position: relative;
             place-items: center;
             border: 2px solid #facc15;
-            border-radius: 18px;
+            border-radius: 50%;
             background: rgba(255, 255, 255, 0.12);
             color: #fef3c7;
             font-size: 0.85rem;
@@ -3033,10 +3034,14 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
         }
 
         .wf-user-xp-avatar img {
+            position: absolute;
+            inset: 0;
             width: 100%;
             height: 100%;
             object-fit: cover;
         }
+
+        .wf-user-xp-avatar:has(img:not([hidden])) > span { display: none; }
 
         .wf-user-xp-main {
             min-width: 0;
@@ -3054,7 +3059,7 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
             min-width: 0;
             overflow: hidden;
             color: #ffffff;
-            font-size: 1.04rem;
+            font-size: 1.12rem;
             font-weight: 950;
             line-height: 1.1;
             text-overflow: ellipsis;
@@ -3076,8 +3081,8 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
             display: block;
             margin-top: 3px;
             color: #dbeafe;
-            font-size: 0.85rem;
-            font-weight: 650;
+            font-size: .93rem;
+            font-weight: 700;
             line-height: 1.25;
         }
 
@@ -3096,7 +3101,7 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
         }
 
         .wf-user-xp-bar {
-            height: 10px;
+            height: 13px;
             margin-top: 10px;
             overflow: hidden;
             border-radius: 999px;
@@ -3108,12 +3113,18 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
             display: block;
             height: 100%;
             border-radius: inherit;
-            background: linear-gradient(90deg, #f59e0b, #fde047);
+            background: repeating-linear-gradient(90deg,transparent 0 18px,#b87a2840 18px 20px),linear-gradient(#fff290,#ffbd1d);
             box-shadow: 0 0 12px rgba(250, 204, 21, 0.45);
             transform-origin: left;
             animation: wf-xp-progress .38s ease-out;
         }
         @keyframes wf-xp-progress { from { transform: scaleX(0); } }
+        .wf-user-xp-level { display: flex; justify-content: space-between; align-items: baseline; gap: 5px; margin-top: 7px; flex-wrap: wrap; }
+        .wf-user-xp-next { display: block; font-weight: 650; font-size: .83rem; color: #d1e6ff; margin-top: 5px; }
+        .wf-user-xp-stats { font-variant-numeric: tabular-nums; }
+        .wf-user-xp-stats b { color: #fff; }
+        .wf-user-xp-avatar img[hidden] { display: none; }
+        @media (prefers-reduced-motion: reduce) { .wf-user-xp-fill { animation: none; } }
 
         .wf-main {
             position: relative;
@@ -4116,8 +4127,8 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
             var access = holder.closest('[data-wf-access]');
             var currentHomeUser = String((document.body && document.body.dataset && document.body.dataset.wfHomeUserLogin) || '').trim().toLowerCase();
             var endpoints = [
-                '<?php echo wf_home_e(wf_home_url('/usuarios/api/me/xp-card')); ?>',
-                '<?php echo wf_home_e(wf_home_url('/xp/api/me/xp-card')); ?>'
+                '<?php echo wf_home_e(wf_home_url('/xp/api/me/xp-card')); ?>',
+                '<?php echo wf_home_e(wf_home_url('/usuarios/api/me/xp-card')); ?>'
             ];
             var loading = false;
 
@@ -4176,25 +4187,27 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
                 lastProfile = signature;
                 var percent = Math.max(0, Math.min(100, Number(progress.percent || 0)));
                 var toNext = Math.max(0, Number(progress.required_xp) - Number(progress.progress_xp));
-                var name = String(xp.name || (xp.is_admin ? 'ADM' : 'Funcionario'));
-                var rank = xp.is_admin ? 'ADM' : '#' + formatNumber(xp.rank || 0);
+                var name = String(xp.name || (xp.is_admin ? 'ADM' : 'Funcionário'));
+                var rank = '#' + formatNumber(xp.rank || 0);
+                var level = Number(progress.level) || 1;
+                var goal = progress.is_max ? 'Nível máximo' : 'Faltam ' + formatNumber(toNext) + ' XP para o nível ' + (level + 1);
                 var photo = /^\/xp\/uploads\/(funcionarios|adm)\/[a-zA-Z0-9._-]+\.(jpg|jpeg|png|webp)$/.test(String(xp.photo_url || ''))
-                    ? String(xp.photo_url)
-                    : '';
-                var avatar = photo
-                    ? '<img src="' + escapeHtml(photo) + '" alt="' + escapeHtml(name) + '" loading="lazy" decoding="async">'
-                    : '<span>' + escapeHtml(xp.is_admin ? 'ADM' : initials(name, 'XP')) + '</span>';
-
+                    ? String(xp.photo_url) : '';
+                var avatar = '<span>' + escapeHtml(initials(name, 'XP')) + '</span>' +
+                    (photo ? '<img src="' + escapeHtml(photo) + '?size=avatar" alt="" decoding="async">' : '');
                 var link = holder.querySelector('.wf-user-xp-card');
-                link.setAttribute('aria-label', 'Abrir XP de ' + name);
+                link.setAttribute('aria-label', 'Abrir trilha de ' + name + '. Nível ' + level + '. ' + goal + '. Total ' + formatNumber(xp.total_xp) + ' XP');
                 link.innerHTML =
-                        '<div class="wf-user-xp-avatar">' + avatar + '</div>' +
-                        '<div class="wf-user-xp-main">' +
-                            '<div class="wf-user-xp-top"><strong>' + escapeHtml(name) + '</strong><span class="wf-user-xp-rank">' + escapeHtml(rank) + '</span></div>' +
-                            '<span class="wf-user-xp-level"><b>Nível ' + escapeHtml(progress.level || 1) + '</b> · ' + escapeHtml(percent.toLocaleString('pt-BR', {maximumFractionDigits: 2})) + '%' + (toNext ? ' · Faltam ' + formatNumber(toNext) + ' XP' : '') + '</span>' +
-                            '<div class="wf-user-xp-stats"><span>Mês ' + formatNumber(xp.month_xp) + '</span><span>Total ' + formatNumber(xp.total_xp) + ' XP</span><span class="wf-user-xp-link">Ver XP ↗</span></div>' +
-                            '<div class="wf-user-xp-bar" aria-hidden="true"><i class="wf-user-xp-fill" style="width: ' + escapeHtml(percent.toFixed(2)) + '%"></i></div>' +
-                        '</div>';
+                    '<div class="wf-user-xp-avatar">' + avatar + '</div>' +
+                    '<div class="wf-user-xp-main">' +
+                        '<div class="wf-user-xp-top"><strong>' + escapeHtml(name) + '</strong><span class="wf-user-xp-rank">' + rank + '</span></div>' +
+                        '<div class="wf-user-xp-level"><b>Nível ' + level + '</b><span>' + percent.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%</span></div>' +
+                        '<div class="wf-user-xp-bar" aria-hidden="true"><i class="wf-user-xp-fill" style="width:' + percent.toFixed(2) + '%"></i></div>' +
+                        '<span class="wf-user-xp-next">' + goal + '</span>' +
+                        '<div class="wf-user-xp-stats"><span>Mês <b>' + formatNumber(xp.month_xp) + '</b></span><span>Total <b>' + formatNumber(xp.total_xp) + ' XP</b></span><span class="wf-user-xp-link">Ver XP ↗</span></div>' +
+                    '</div>';
+                var image = link.querySelector('img');
+                if (image) image.addEventListener('error', function () { image.hidden = true; }, {once: true});
                 if (access) {
                     access.classList.add('has-xp-profile');
                 }

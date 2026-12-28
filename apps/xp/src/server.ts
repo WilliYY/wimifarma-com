@@ -9,7 +9,8 @@ import multer from 'multer';
 import path from 'path';
 import pg from 'pg';
 import { fileURLToPath } from 'url';
-import { imageDimensionsAreSafe, parseSafeImageMetadata } from './image-metadata.js';
+import { parseSafeImageMetadata } from './image-metadata.js';
+import { photoPreview, readPhotoPreview, XP_UPLOAD_MAX_BYTES } from './image-preview.js';
 
 const { Pool } = pg;
 const __filename = fileURLToPath(import.meta.url);
@@ -94,11 +95,13 @@ type SaleRow = {
 
 type Progress = {
   level: number;
+  is_max: boolean;
   next_level: number;
   level_start_xp: number;
   next_level_total_xp: number;
   progress_xp: number;
   required_xp: number;
+  remaining_xp: number;
   percent: number;
 };
 
@@ -133,7 +136,7 @@ const HOME_SSO_INTERNAL_URL = String(env.WIMIFARMA_HOME_SSO_INTERNAL_URL || 'htt
 const HOME_SSO_TIMEOUT_MS = Math.max(300, Math.min(5000, Number.parseInt(env.WIMIFARMA_HOME_SSO_TIMEOUT_MS || '1200', 10) || 1200));
 const XP_POINTS_PER_THOUSAND_REAIS = 2500;
 const XP_FIRST_LEVEL_REQUIREMENT = 30000;
-const XP_UPLOAD_MAX_BYTES = 3 * 1024 * 1024;
+const XP_MAX_LEVEL = 10000;
 const XP_UPLOAD_ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const XP_TRACK_BASE_LEVELS = 20;
 const XP_TRACK_DYNAMIC_LEVELS = 20;
@@ -408,17 +411,17 @@ function loginRedirectTarget(req: Request): string {
 
 function monthContext(value: unknown): MonthContext {
   const input = String(value || '').trim();
-  const now = new Date();
-  let year = now.getFullYear();
-  let month = now.getMonth() + 1;
+  const today = todayDate();
+  let year = Number(today.slice(0, 4));
+  let month = Number(today.slice(5, 7));
   const match = input.match(/^(\d{4})-(\d{2})$/);
   if (match) {
     year = Number(match[1]);
     month = Number(match[2]);
   }
   if (month < 1 || month > 12 || year < 2020 || year > 2100) {
-    year = now.getFullYear();
-    month = now.getMonth() + 1;
+    year = Number(today.slice(0, 4));
+    month = Number(today.slice(5, 7));
   }
   const start = new Date(Date.UTC(year, month - 1, 1));
   const end = new Date(Date.UTC(year, month, 0));
@@ -484,23 +487,26 @@ function requiredForNextLevel(level: number): number {
 function progressFromTotal(totalXp: number): Progress {
   let level = 1;
   let levelStart = 0;
-  let remaining = Math.max(0, Math.floor(totalXp));
-  while (remaining >= requiredForNextLevel(level) && level < 10000) {
-    const required = requiredForNextLevel(level);
+  let remaining = Number.isFinite(totalXp) ? Math.max(0, Math.floor(totalXp)) : 0;
+  let required = requiredForNextLevel(level);
+  while (level < XP_MAX_LEVEL && remaining >= required) {
     remaining -= required;
     levelStart += required;
     level += 1;
+    required = requiredForNextLevel(level);
   }
-  const required = requiredForNextLevel(level);
-  const percent = required > 0 ? Math.min(100, Math.round((remaining / required) * 10000) / 100) : 0;
+  const atMax = level === XP_MAX_LEVEL;
   return {
     level,
-    next_level: level + 1,
+    is_max: atMax,
+    next_level: atMax ? level : level + 1,
     level_start_xp: levelStart,
-    next_level_total_xp: levelStart + required,
-    progress_xp: remaining,
-    required_xp: required,
-    percent,
+    next_level_total_xp: atMax ? levelStart : levelStart + required,
+    progress_xp: atMax ? 0 : remaining,
+    required_xp: atMax ? 0 : required,
+    remaining_xp: atMax ? 0 : required - remaining,
+    // Only the maximum level is full. Crossing any other threshold starts the next bar.
+    percent: atMax ? 100 : Math.min(99.99, Math.round((remaining / required) * 10000) / 100),
   };
 }
 
@@ -517,11 +523,6 @@ function photoUrl(photoPath: unknown): string {
   return /^\/xp\/uploads\/(funcionarios|adm)\/[a-zA-Z0-9._-]+\.(jpg|jpeg|png|webp)$/.test(value) ? value : '';
 }
 
-function levelAsset(level: number): string {
-  if (level % 10 === 0) return `${BASE_PATH}/assets/nivel-10-castelo.svg?v=20260522b`;
-  if (level % 5 === 0) return `${BASE_PATH}/assets/nivel-5-estrela.svg?v=20260522b`;
-  return `${BASE_PATH}/assets/bloco-xp.svg?v=20260531a`;
-}
 
 function levelKind(level: number): string {
   if (level % 10 === 0) return 'castle';
@@ -534,33 +535,10 @@ function levelTrackBounds(employees: EmployeeView[]): [number, number] {
   if (maxLevel <= XP_TRACK_BASE_LEVELS) {
     return [1, XP_TRACK_BASE_LEVELS];
   }
-  const start = Math.max(1, maxLevel - 8);
+  const start = Math.min(XP_MAX_LEVEL - XP_TRACK_DYNAMIC_LEVELS + 1, Math.max(1, maxLevel - 8));
   return [start, start + XP_TRACK_DYNAMIC_LEVELS - 1];
 }
 
-function progressFillClass(progress: Progress): string {
-  const percent = Math.max(0, Math.min(100, progress.percent));
-  return `xp-fill-p${Math.round(percent)}`;
-}
-
-function playerDataAttrs(player: EmployeeView): string {
-  const progress = player.progress;
-  const attrs: Record<string, string> = {
-    'data-xp-player-name': player.name || 'Jogador',
-    'data-xp-player-role': player.is_admin ? 'ADM' : 'Atendente XP',
-    'data-xp-player-level': `Nível ${progress.level} → ${progress.next_level}`,
-    'data-xp-level-number': String(progress.level),
-    'data-xp-player-percent': formatPercent(progress.percent),
-    'data-xp-player-percent-value': progress.percent.toFixed(2),
-    'data-xp-player-progress': formatNumber(progress.progress_xp),
-    'data-xp-player-required': formatNumber(progress.required_xp),
-    'data-xp-player-month': formatNumber(player.month_xp),
-    'data-xp-player-total': formatNumber(player.total_xp),
-  };
-  return Object.entries(attrs)
-    .map(([name, value]) => ` ${name}="${e(value)}"`)
-    .join('');
-}
 
 function validateSaleDate(value: unknown): string {
   const text = String(value || '').trim();
@@ -894,23 +872,19 @@ async function listEmployees(context: MonthContext): Promise<EmployeeView[]> {
         e.*,
         COALESCE(t.total_amount_cents, 0) AS total_amount_cents,
         COALESCE(t.total_xp, 0) AS total_xp,
-        COALESCE(m.month_amount_cents, 0) AS month_amount_cents,
-        COALESCE(m.month_xp, 0) AS month_xp
+        COALESCE(t.month_amount_cents, 0) AS month_amount_cents,
+        COALESCE(t.month_xp, 0) AS month_xp
       FROM xp_employees e
       LEFT JOIN (
-        SELECT employee_id, SUM(amount_cents) AS total_amount_cents, SUM(xp_points) AS total_xp
+        SELECT employee_id, SUM(amount_cents) AS total_amount_cents, SUM(xp_points) AS total_xp,
+               SUM(amount_cents) FILTER (WHERE sale_date BETWEEN $1::date AND $2::date) AS month_amount_cents,
+               SUM(xp_points) FILTER (WHERE sale_date BETWEEN $1::date AND $2::date) AS month_xp
         FROM xp_sales
         WHERE deleted_at IS NULL
         GROUP BY employee_id
       ) t ON t.employee_id = e.id
-      LEFT JOIN (
-        SELECT employee_id, SUM(amount_cents) AS month_amount_cents, SUM(xp_points) AS month_xp
-        FROM xp_sales
-        WHERE deleted_at IS NULL AND sale_date BETWEEN $1::date AND $2::date
-        GROUP BY employee_id
-      ) m ON m.employee_id = e.id
       WHERE e.status = 'ativo' AND e.deleted_at IS NULL
-      ORDER BY total_xp DESC, (e.system_key = $3) ASC, e.name ASC`,
+      ORDER BY total_xp DESC, (e.system_key IS NOT DISTINCT FROM $3) ASC, e.name ASC, e.id ASC`,
     [context.start, context.end, XP_ADMIN_SYSTEM_KEY],
   );
   return result.rows.map((row, index) => {
@@ -944,7 +918,7 @@ async function findEmployee(id: number): Promise<EmployeeRow | null> {
 async function recentSales(limit = 10): Promise<SaleRow[]> {
   const safeLimit = Math.max(1, Math.min(50, limit));
   const result = await pgPool.query<SaleRow>(
-    `SELECT s.*, e.name AS employee_name
+    `SELECT s.*, s.sale_date::text AS sale_date, e.name AS employee_name
        FROM xp_sales s
        INNER JOIN xp_employees e ON e.id = s.employee_id
       WHERE s.deleted_at IS NULL
@@ -965,8 +939,8 @@ function summary(employees: EmployeeView[]): { employee_count: number; month_amo
   };
 }
 
-async function linkedXpProfile(userId: number): Promise<Record<string, unknown> | null> {
-  if (!corePgPool) return null;
+async function xpLinkForUser(userId: number): Promise<{ id: number; name: string | null } | null> {
+  if (!corePgPool || !Number.isSafeInteger(userId) || userId <= 0) return null;
   const link = await corePgPool.query<{ xp_employee_id: string | null; xp_employee_name: string | null }>(
     `SELECT xp_employee_id::text, xp_employee_name
        FROM core_user_xp_links
@@ -975,42 +949,41 @@ async function linkedXpProfile(userId: number): Promise<Record<string, unknown> 
     [userId],
   );
   const employeeId = Number(link.rows[0]?.xp_employee_id || 0);
-  if (employeeId <= 0) return null;
+  if (!Number.isSafeInteger(employeeId) || employeeId <= 0) return null;
+  return { id: employeeId, name: link.rows[0].xp_employee_name || null };
+}
 
+async function linkedXpEmployeeId(userId: number): Promise<number | null> {
+  return (await xpLinkForUser(userId))?.id ?? null;
+}
+
+async function linkedXpProfile(userId: number): Promise<Record<string, unknown> | null> {
+  const link = await xpLinkForUser(userId);
+  if (!link) return null;
   const context = monthContext(null);
   const result = await pgPool.query<LinkedXpProfileRow>(
     `WITH totals AS (
-        SELECT employee_id, COALESCE(SUM(xp_points), 0) AS total_xp
+        SELECT employee_id, SUM(xp_points) AS total_xp,
+               SUM(xp_points) FILTER (WHERE employee_id = $4 AND sale_date BETWEEN $1::date AND $2::date) AS month_xp
           FROM xp_sales
          WHERE deleted_at IS NULL
          GROUP BY employee_id
       ),
-      month_totals AS (
-        SELECT employee_id, COALESCE(SUM(xp_points), 0) AS month_xp
-          FROM xp_sales
-         WHERE deleted_at IS NULL AND sale_date BETWEEN $1::date AND $2::date
-         GROUP BY employee_id
-      ),
       ranked AS (
-        SELECT
-          e.id,
-          e.name,
-          e.photo_path,
-          e.system_key,
-          e.updated_at,
-          COALESCE(t.total_xp, 0) AS total_xp,
-          COALESCE(m.month_xp, 0) AS month_xp,
-          ROW_NUMBER() OVER (ORDER BY COALESCE(t.total_xp, 0) DESC, (e.system_key = $3) ASC, e.name ASC) AS rank
-        FROM xp_employees e
-        LEFT JOIN totals t ON t.employee_id = e.id
-        LEFT JOIN month_totals m ON m.employee_id = e.id
-        WHERE e.status = 'ativo' AND e.deleted_at IS NULL
+        SELECT e.id, e.name, e.photo_path, e.system_key, e.updated_at,
+               COALESCE(t.total_xp, 0) AS total_xp,
+               COALESCE(t.month_xp, 0) AS month_xp,
+               ROW_NUMBER() OVER (ORDER BY COALESCE(t.total_xp, 0) DESC,
+                   (e.system_key IS NOT DISTINCT FROM $3) ASC, e.name ASC, e.id ASC) AS rank
+          FROM xp_employees e
+          LEFT JOIN totals t ON t.employee_id = e.id
+         WHERE e.status = 'ativo' AND e.deleted_at IS NULL
       )
       SELECT id::text, name, photo_path, system_key, updated_at::text, total_xp, month_xp, rank::text
         FROM ranked
        WHERE id = $4
        LIMIT 1`,
-    [context.start, context.end, XP_ADMIN_SYSTEM_KEY, employeeId],
+    [context.start, context.end, XP_ADMIN_SYSTEM_KEY, link.id],
   );
 
   const row = result.rows[0];
@@ -1026,7 +999,7 @@ async function linkedXpProfile(userId: number): Promise<Record<string, unknown> 
     month_xp: numeric(row.month_xp),
     total_xp: totalXp,
     progress: progressFromTotal(totalXp),
-    linked_name: link.rows[0]?.xp_employee_name || null,
+    linked_name: link.name,
     updated_at: row.updated_at || null,
   };
 }
@@ -1036,29 +1009,20 @@ async function uploadPhoto(file: Express.Multer.File | undefined, userId: number
   if (file.size <= 0 || file.size > XP_UPLOAD_MAX_BYTES) {
     throw new Error('A foto precisa ter ate 3 MB.');
   }
-  let dimensions: ReturnType<typeof parseSafeImageMetadata>;
-  try {
-    dimensions = parseSafeImageMetadata(file.buffer);
-  } catch {
-    throw new Error('Envie uma imagem JPG, PNG ou WEBP.');
-  }
-  const width = dimensions.width;
-  const height = dimensions.height;
-  if (!imageDimensionsAreSafe(dimensions)) {
-    throw new Error('A foto deve ter entre 80 e 8192 px por lado e no maximo 40 megapixels.');
-  }
-  if (width > 6000 || height > 6000) {
-    throw new Error('A foto e grande demais. Use uma imagem menor.');
-  }
   if (folder !== 'funcionarios' && folder !== 'adm') {
     throw new Error('Pasta de upload invalida.');
   }
-  const extension = dimensions.type;
+  await photoPreview(file.buffer, 'avatar', true);
+  const extension = parseSafeImageMetadata(file.buffer).type;
   const safePrefix = cleanText(prefix, 40).replace(/[^a-z0-9_-]+/gi, '-') || 'foto';
   const fileName = `${safePrefix}-${Math.max(0, userId)}-${new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)}-${crypto.randomBytes(6).toString('hex')}.${extension}`;
   const targetDir = path.join(uploadRoot, folder);
   await fs.mkdir(targetDir, { recursive: true });
-  await fs.writeFile(path.join(targetDir, fileName), file.buffer, { mode: 0o644 });
+  try {
+    await fs.writeFile(path.join(targetDir, fileName), file.buffer, { mode: 0o600, flag: 'wx' });
+  } catch {
+    throw new Error('Não foi possível salvar a foto. Tente novamente.');
+  }
   return `${BASE_PATH}/uploads/${folder}/${fileName}`;
 }
 
@@ -1241,7 +1205,7 @@ function renderLogin(req: Request, error = ''): string {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>XP - Wimifarma</title>
     <link rel="icon" type="image/png" href="/cashback/favicon.png">
-    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20260525d">
+    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261228x">
     <script src="${BASE_PATH}/login-runner.js?v=20260522a" defer></script>
 </head>
 <body class="xp-login-body">
@@ -1249,12 +1213,12 @@ function renderLogin(req: Request, error = ''): string {
     <main class="xp-login-card">
         <img class="xp-login-logo" src="/cashback/logo-wimifarma.svg" alt="Wimifarma">
         <h1>Entrar no XP</h1>
-        <p>Trilha de niveis dos atendentes por vendas lancadas diariamente.</p>
+        <p>Acompanhe os níveis e o progresso da equipe.</p>
         ${error ? `<div class="xp-alert error">${e(error)}</div>` : ''}
         <form method="post" class="xp-login-form">
             ${csrfField(req)}
             <label>
-                <span>Usuario</span>
+                <span>Usuário</span>
                 <input type="text" name="username" required autofocus autocomplete="username" value="${e(req.body?.username || '')}">
             </label>
             <label>
@@ -1268,38 +1232,13 @@ function renderLogin(req: Request, error = ''): string {
 </html>`;
 }
 
-function renderPlayerButton(player: EmployeeView, compact = false): string {
-  const photo = photoUrl(player.photo_path);
-  const classes = compact ? `xp-game-player ${player.is_admin ? 'is-adm' : ''}` : `xp-node-player ${player.is_admin ? 'is-adm' : ''}`;
-  if (compact) {
-    return `<button type="button" class="${classes}" data-xp-focus-employee="${e(player.id)}" aria-pressed="false"${playerDataAttrs(player)}>
-      <span class="xp-game-avatar">
-        ${photo ? `<img src="${e(photo)}" alt="${e(player.name)}" loading="lazy" decoding="async">` : `<i>${player.is_admin ? 'ADM' : e(employeeInitials(player.name))}</i>`}
-      </span>
-      <span class="xp-game-info">
-        <strong><span>#${e(player.rank)}</span> ${e(player.name)}</strong>
-        <small>Nível ${e(player.progress.level)} · ${e(formatNumber(player.total_xp))} XP</small>
-        <em class="${e(progressFillClass(player.progress))}"><b></b></em>
-      </span>
-    </button>`;
-  }
-  return `<button type="button" class="${classes}" data-xp-focus-employee="${e(player.id)}" title="${e(player.name)}"${playerDataAttrs(player)}>
-    ${photo ? `<img src="${e(photo)}" alt="${e(player.name)}" loading="lazy" decoding="async">` : `<span>${player.is_admin ? 'ADM' : e(employeeInitials(player.name))}</span>`}
-  </button>`;
-}
 
-function renderMain(req: Request, user: User, data: { employees: EmployeeView[]; adminProfile: { photo_path: string }; recentSales: SaleRow[]; context: MonthContext; activeTab: 'trilha' | 'configuracoes'; flash: Flash }): string {
+function renderMain(req: Request, user: User, data: { employees: EmployeeView[]; adminProfile: { photo_path: string }; recentSales: SaleRow[]; context: MonthContext; activeTab: 'trilha' | 'configuracoes'; flash: Flash; trail: string }): string {
   const canManage = managerCanManage(user);
   const { employees, adminProfile, context, activeTab, flash } = data;
   const sum = summary(employees);
   const trailUrl = `${BASE_PATH}/?tab=trilha&month=${encodeURIComponent(context.month)}`;
   const settingsUrl = `${BASE_PATH}/?tab=configuracoes&month=${encodeURIComponent(context.month)}`;
-  const [levelStart, levelEnd] = levelTrackBounds(employees);
-  const playersByLevel = new Map<number, EmployeeView[]>();
-  for (const employee of employees) {
-    const level = employee.progress.level;
-    playersByLevel.set(level, [...(playersByLevel.get(level) || []), employee]);
-  }
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -1307,9 +1246,9 @@ function renderMain(req: Request, user: User, data: { employees: EmployeeView[];
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>XP - Wimifarma</title>
     <link rel="icon" type="image/png" href="/cashback/favicon.png">
-    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261223a">
+    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261228x">
     <link rel="stylesheet" href="/miauw/widget.css?v=20260610-miauby-video">
-    <script src="${BASE_PATH}/app.js?v=20261223a" defer></script>
+    <script src="${BASE_PATH}/app.js?v=20261228x" defer></script>
     <script src="/miauw/widget.js?v=20260610-miauby-video" defer></script>
 </head>
 <body class="xp-app-body ${activeTab === 'trilha' ? 'is-trail-view' : 'is-settings-view'}">
@@ -1328,7 +1267,7 @@ function renderMain(req: Request, user: User, data: { employees: EmployeeView[];
     </header>
 
     <main class="xp-page ${activeTab === 'trilha' ? 'is-trail-view' : 'is-settings-view'}" data-miauby-screen-object="modulo xp" data-miauby-screen-label="Modulo XP: ${e(sum.employee_count)} jogador(es)">
-        ${activeTab === 'trilha' ? renderTrail(employees, playersByLevel, levelStart, levelEnd, sum.total_xp, sum.top_employee) : `
+        ${activeTab === 'trilha' ? data.trail : `
         <section class="xp-hero xp-settings-only">
             <div><h1>Equipe XP</h1></div>
             <form class="xp-month" method="get">
@@ -1359,35 +1298,35 @@ function renderAdmin(req: Request, employees: EmployeeView[], adminProfile: { ph
   const adminName = adminEmployee?.name || 'ADM';
   return `<section class="xp-admin-grid xp-settings-only" aria-label="Administracao XP">
     <article class="xp-admin-card xp-admin-profile-card">
-      <h2>Moldura ADM</h2>
-      <div class="xp-admin-avatar">${adminProfile.photo_path ? `<img src="${e(adminProfile.photo_path)}" alt="Foto ADM XP" loading="lazy" decoding="async">` : '<span>ADM</span>'}</div>
+      <h2>Perfil do administrador</h2>
+      <div class="xp-admin-avatar">${photoUrl(adminProfile.photo_path) ? `<img src="${e(adminProfile.photo_path)}?size=avatar" alt="Foto ADM XP" loading="lazy" decoding="async">` : '<span>ADM</span>'}</div>
       <form method="post" enctype="multipart/form-data" class="xp-form">
         ${csrfField(req)}
         <input type="hidden" name="action" value="update_admin_profile">
         <label><span>Seu nome</span><input type="text" name="name" maxlength="180" value="${e(adminName)}" required></label>
-        <label><span>Sua foto</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" data-xp-photo-input><small>Essa foto usa a moldura ADM.</small></label>
+        <label><span>Sua foto</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" data-xp-photo-input><small>JPG, PNG ou WebP de até 3 MB.</small></label>
         <div class="xp-photo-preview" hidden data-xp-photo-preview></div>
         <button type="submit" class="xp-btn xp-btn-primary">Salvar ADM</button>
       </form>
     </article>
     <article class="xp-admin-card">
-      <h2>Cadastrar funcionario</h2>
+      <h2>Novo funcionário</h2>
       <form method="post" enctype="multipart/form-data" class="xp-form">
         ${csrfField(req)}
         <input type="hidden" name="action" value="create_employee">
         <label><span>Nome</span><input type="text" name="name" maxlength="180" required placeholder="Nome do atendente"></label>
-        <label><span>Foto</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" data-xp-photo-input><small>JPG, PNG ou WEBP ate 3 MB.</small></label>
+        <label><span>Foto</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" data-xp-photo-input><small>JPG, PNG ou WebP de até 3 MB.</small></label>
         <div class="xp-photo-preview" hidden data-xp-photo-preview></div>
         <button type="submit" class="xp-btn xp-btn-primary">Adicionar</button>
       </form>
     </article>
     <article class="xp-admin-card xp-admin-card-wide">
-      <h2>Gerar XP diario</h2>
+      <h2>XP por vendas</h2>
       <form method="post" class="xp-form xp-form-sale">
         ${csrfField(req)}
         <input type="hidden" name="action" value="create_sale">
         <input type="hidden" name="sale_token" value="${crypto.randomUUID()}">
-        <label><span>Funcionario</span><select name="employee_id" required><option value="">Escolha</option>${employees
+        <label><span>Funcionário</span><select name="employee_id" required><option value="">Escolha</option>${employees
           .map((employee) => {
             const label = employee.is_admin ? `${employee.name} (ADM)` : employee.name;
             return `<option value="${e(employee.id)}">${e(label)}</option>`;
@@ -1395,7 +1334,7 @@ function renderAdmin(req: Request, employees: EmployeeView[], adminProfile: { ph
           .join('')}</select></label>
         <label><span>Data</span><input type="date" name="sale_date" value="${e(todayDate())}" required></label>
         <label><span>Valor em R$</span><input type="text" name="amount" inputmode="decimal" required placeholder="1.000,00"></label>
-        <label class="xp-form-note"><span>Observacao</span><input type="text" name="note" maxlength="220" placeholder="Opcional"></label>
+        <label class="xp-form-note"><span>Observação</span><input type="text" name="note" maxlength="220" placeholder="Opcional"></label>
         <button type="submit" class="xp-btn xp-btn-primary">Gerar XP</button>
       </form>
       <p class="xp-admin-hint">Exemplo: R$ 1.000,00 gera ${e(formatNumber(XP_POINTS_PER_THOUSAND_REAIS))} XP.</p>
@@ -1403,41 +1342,105 @@ function renderAdmin(req: Request, employees: EmployeeView[], adminProfile: { ph
   </section>`;
 }
 
-function renderTrail(employees: EmployeeView[], playersByLevel: Map<number, EmployeeView[]>, levelStart: number, levelEnd: number, totalXp: number, topEmployee: EmployeeView | null): string {
-  const levels: string[] = [];
-  for (let level = levelStart; level <= levelEnd; level += 1) {
-    const players = playersByLevel.get(level) || [];
-    const visiblePlayers = players.slice(0, 4);
-    levels.push(`<article class="xp-level xp-level-${e(levelKind(level))} ${players.length ? 'has-players' : ''}" data-xp-level="${e(level)}">
-      ${level > levelStart ? '<span class="xp-path" aria-hidden="true"></span>' : ''}
-      <div class="xp-level-node">
-        <img class="xp-level-art" src="${e(levelAsset(level))}" alt="" loading="lazy" decoding="async">
-        <strong>Nível ${e(level)}</strong>
-        ${players.length ? `<div class="xp-node-players" aria-label="Funcionarios neste nivel">${visiblePlayers.map((player) => renderPlayerButton(player)).join('')}${players.length > visiblePlayers.length ? `<span class="xp-node-more">+${e(players.length - visiblePlayers.length)}</span>` : ''}</div>` : ''}
-      </div>
-    </article>`);
+function renderAvatar(player: EmployeeView): string {
+  const photo = photoUrl(player.photo_path);
+  return `<span class="xp-portrait" aria-hidden="true"><span>${e(employeeInitials(player.name))}</span>${photo ? `<img src="${e(photo)}?size=avatar" alt="" decoding="async">` : ''}</span>`;
+}
+
+function renderTrail(employees: EmployeeView[], month: string, viewer: number | null, playerId: number, start: number, end: number, version: string): string {
+  const selected = employees.find((p) => p.id === playerId) || employees[0];
+  if (!selected) return '<section class="xp-empty"><h1>Trilha XP</h1><p>Não há jogadores ativos.</p></section>';
+  const progress = selected.progress;
+  const byLevel = new Map<number, EmployeeView[]>();
+  for (const person of employees) {
+    const group = byLevel.get(person.progress.level) || [];
+    group.push(person);
+    byLevel.set(person.progress.level, group);
   }
-  return `<section class="xp-world xp-trail-only" aria-label="Trilha de niveis XP">
-    <div class="xp-world-hud">
-      <div class="xp-world-score"><span>Líder da equipe</span><strong>${topEmployee ? e(topEmployee.name) : 'Sem jogadores'}</strong><small>${e(formatNumber(totalXp))} XP na equipe</small></div>
-      <div class="xp-world-controls" aria-label="Controles da trilha"><button type="button" data-xp-track-step="-1" aria-label="Voltar niveis">&lsaquo;</button><button type="button" data-xp-track-step="1" aria-label="Avancar niveis">&rsaquo;</button></div>
+  const route = `${BASE_PATH}/?tab=trilha&month=${encodeURIComponent(month)}`;
+  const roster = employees.map((player) => {
+    const p = player.progress;
+    return `<a class="xp-game-player" href="${e(route)}&amp;player=${player.id}" data-xp-focus-employee="${player.id}"
+        aria-current="${player.id === selected.id}" data-level="${p.level}" data-percent="${p.percent}" data-total="${player.total_xp}"
+        data-month="${player.month_xp}" data-left="${p.remaining_xp}" data-max="${p.is_max}" data-required="${p.required_xp}"
+        data-earned="${p.progress_xp}" data-name="${e(player.name)}" data-rank="${player.rank}" data-photo="${e(photoUrl(player.photo_path))}">
+        <b class="xp-place">#${player.rank}</b>${renderAvatar(player)}
+        <span class="xp-game-info">
+          <strong>${e(player.name)}${player.id === viewer ? '<small>Você</small>' : ''}</strong>
+          <span>Nível ${p.level} · ${formatNumber(player.total_xp)} XP</span>
+          <i class="xp-gauge" style="--fill:${p.percent}%"></i>
+        </span>
+      </a>`;
+  }).join('');
+  const levels = [];
+  // Compute only the requested 20 thresholds, anchored to a known player's level.
+  let threshold = progress.level_start_xp;
+  for (let i = progress.level; i < start; i++) threshold += requiredForNextLevel(i);
+  for (let i = progress.level - 1; i >= start; i--) threshold -= requiredForNextLevel(i);
+  for (let level = start; level <= end; level++) {
+    const group = byLevel.get(level) || [];
+    const kind = levelKind(level);
+    levels.push(`<button type="button" class="xp-level xp-level-${kind}" data-xp-level="${level}" data-threshold="${threshold}"
+        aria-label="Nível ${level}, ${formatNumber(threshold)} XP${group.length ? ', ' + e(group.map(p => p.name).join(', ')) : ''}">
+        <span class="xp-island">
+          <svg viewBox="0 0 96 88" aria-hidden="true"><use href="/xp/assets/marcos.svg?v=1#${kind}"/></svg>
+          ${group.length ? `<span class="xp-visitors">${group.slice(0, 2).map(renderAvatar).join('')}${group.length > 2 ? `<b>+${group.length - 2}</b>` : ''}</span>` : ''}
+        </span>
+        <span class="xp-level-label">${level >= 1000 ? 'Nv.' : 'Nível'} ${level}</span>
+      </button>`);
+    threshold += requiredForNextLevel(level);
+  }
+  const go = (first: number) => e(`${route}&player=${selected.id}&start=${first}`);
+  const sum = summary(employees);
+  return `<section class="xp-world" data-xp-world data-version="${version}" data-viewer="${viewer || 0}" data-selected="${selected.id}" aria-label="Trilha de níveis">
+    <div class="xp-hud">
+      <div class="xp-identity">
+        <button type="button" class="xp-enlarge" data-xp-enlarge aria-label="Ampliar foto" ${photoUrl(selected.photo_path) ? '' : 'disabled'}>${renderAvatar(selected)}</button>
+        <div><span data-xp-rank>#${selected.rank} no ranking</span><h1 data-xp-name>${e(selected.name)}</h1></div>
+      </div>
+      <div class="xp-goal">
+        <div><strong data-xp-current>Nível ${progress.level}</strong><b data-xp-percent>${formatPercent(progress.percent)}</b></div>
+        <div class="xp-gauge" role="progressbar" aria-label="Progresso no nível" aria-valuenow="${progress.percent}" style="--fill:${progress.percent}%"></div>
+        <div><span data-xp-remaining>${progress.is_max ? 'Nível máximo' : `Faltam ${formatNumber(progress.remaining_xp)} XP para o nível ${progress.next_level}`}</span><span data-xp-earned></span></div>
+      </div>
+      <div class="xp-totals">
+        <div><span>XP do mês</span><strong data-xp-month>${formatNumber(selected.month_xp)}</strong></div>
+        <div><span>XP total</span><strong data-xp-total>${formatNumber(selected.total_xp)}</strong></div>
+      </div>
     </div>
-    <div class="xp-player-summary" data-xp-player-summary aria-live="polite" hidden>
-      <button type="button" class="xp-player-summary-close" data-xp-player-summary-close aria-label="Fechar resumo">&times;</button>
-      <span data-xp-summary-role>Atendente XP</span>
-      <strong data-xp-summary-name>Jogador</strong>
-      <small data-xp-summary-level>Nivel 1 -> 2</small>
-      <div class="xp-player-summary-bar" data-xp-summary-bar"><i></i><b data-xp-summary-progress>0/30.000 XP</b></div>
-      <dl><div><dt>XP do mês</dt><dd data-xp-summary-month>0</dd></div><div><dt>XP total</dt><dd data-xp-summary-total>0</dd></div><div><dt>Progresso</dt><dd data-xp-summary-percent>0%</dd></div></dl>
+    <div class="xp-mapbar">
+      <nav aria-label="Faixas de níveis">
+        ${start > 1 ? `<a href="${go(Math.max(1, start - XP_TRACK_DYNAMIC_LEVELS))}" aria-label="Níveis anteriores">‹</a>` : ''}
+        <b>Níveis ${start} a ${end}</b>
+        ${end < XP_MAX_LEVEL ? `<a href="${go(Math.min(XP_MAX_LEVEL - XP_TRACK_DYNAMIC_LEVELS + 1, end + 1))}" aria-label="Próximos níveis">›</a>` : ''}
+      </nav>
+      <div class="xp-map-actions">
+        <a href="${e(route)}" data-xp-return ${!viewer || (selected.id === viewer && progress.level >= start && progress.level <= end) ? 'hidden' : ''}>Meu nível</a>
+        <button type="button" data-xp-fullscreen aria-label="Tela cheia" title="Tela cheia" hidden>
+          <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg><span>Tela cheia</span>
+        </button>
+      </div>
     </div>
-    <div class="xp-track-scroll" data-xp-track><div class="xp-track">${levels.join('')}</div></div>
-    ${employees.length ? `<div class="xp-game-roster" aria-label="Placar de jogadores">${employees.map((employee) => renderPlayerButton(employee, true)).join('')}</div>` : ''}
+    <div class="xp-track" data-xp-track>
+      <svg class="xp-route" aria-hidden="true" preserveAspectRatio="none"><polyline/><polyline/><polyline/></svg>
+      ${levels.join('')}
+    </div>
+    <div class="xp-standings">
+      <div class="xp-team"><strong>Ranking</strong><span>${formatNumber(sum.total_xp)} XP na equipe</span></div>
+      <nav class="xp-game-roster" aria-label="Selecionar jogador">${roster}</nav>
+    </div>
+    <span class="xp-announcement" role="status"></span>
+    <dialog class="xp-modal" aria-labelledby="xp-dialog-title">
+      <form method="dialog"><button aria-label="Fechar">×</button></form>
+      <h2 id="xp-dialog-title"></h2>
+      <div data-xp-detail></div>
+    </dialog>
   </section>`;
 }
 
 function renderEmployees(req: Request, employees: EmployeeView[], canManage: boolean): string {
   if (!employees.length) {
-    return `<section class="xp-employee-grid xp-settings-only" aria-label="Funcionarios XP"><article class="xp-empty"><h2>Nenhum jogador cadastrado ainda</h2><p>Cadastre os atendentes e gere XP diario para a trilha comecar a andar.</p></article></section>`;
+    return `<section class="xp-employee-grid xp-settings-only" aria-label="Funcionários XP"><article class="xp-empty"><h2>Nenhum jogador cadastrado ainda</h2><p>Cadastre os atendentes e gere XP diario para a trilha comecar a andar.</p></article></section>`;
   }
   return `<section class="xp-employee-grid xp-settings-only" aria-label="Funcionarios XP">${employees.map((employee) => renderEmployee(req, employee, canManage)).join('')}</section>`;
 }
@@ -1446,24 +1449,24 @@ function renderEmployee(req: Request, employee: EmployeeView, canManage: boolean
   const progress = employee.progress;
   const photo = photoUrl(employee.photo_path);
   const deleteAction = canManage && !employee.is_admin
-    ? `<div class="xp-employee-actions" aria-label="Acoes do usuario"><form method="post" class="xp-delete-user-form">${csrfField(req)}<input type="hidden" name="action" value="deactivate_employee"><input type="hidden" name="employee_id" value="${e(employee.id)}"><button type="submit" class="xp-btn xp-btn-danger" aria-label="Excluir usuario ${e(employee.name)} do XP" data-xp-confirm="Excluir este usuario do XP? Ele sai da trilha e da lista, mas os lancamentos antigos ficam preservados.">Excluir usuario</button></form></div>`
+    ? `<div class="xp-employee-actions" aria-label="Acoes do usuario"><form method="post" class="xp-delete-user-form">${csrfField(req)}<input type="hidden" name="action" value="deactivate_employee"><input type="hidden" name="employee_id" value="${e(employee.id)}"><button type="submit" class="xp-btn xp-btn-danger" aria-label="Inativar perfil ${e(employee.name)} do XP" data-xp-confirm="Inativar este perfil no XP? Ele sai da trilha e da lista, mas os lancamentos antigos ficam preservados.">Inativar perfil</button></form></div>`
     : '';
   const editAction = canManage
-    ? `<details class="xp-edit-details"><summary>Editar usuario</summary><form method="post" enctype="multipart/form-data" class="xp-form xp-form-edit">${csrfField(req)}<input type="hidden" name="action" value="update_employee"><input type="hidden" name="employee_id" value="${e(employee.id)}"><label><span>Nome</span><input type="text" name="name" maxlength="180" value="${e(employee.name)}" required></label><label><span>Nova foto</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" data-xp-photo-input></label><button type="submit" class="xp-btn">Salvar</button></form></details>`
+    ? `<details class="xp-edit-details"><summary>Editar usuário</summary><form method="post" enctype="multipart/form-data" class="xp-form xp-form-edit">${csrfField(req)}<input type="hidden" name="action" value="update_employee"><input type="hidden" name="employee_id" value="${e(employee.id)}"><label><span>Nome</span><input type="text" name="name" maxlength="180" value="${e(employee.name)}" required></label><label><span>Nova foto</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" data-xp-photo-input><small>JPG, PNG ou WebP de até 3 MB.</small></label><div class="xp-photo-preview" hidden data-xp-photo-preview></div><button type="submit" class="xp-btn">Salvar</button></form></details>`
     : '';
   return `<article class="xp-employee-card ${employee.is_admin ? 'is-adm' : ''}" data-xp-employee-card="${e(employee.id)}" data-xp-employee-level="${e(progress.level)}">
     <div class="xp-employee-main">
-      <div class="xp-avatar-frame ${employee.is_admin ? 'is-adm' : ''}">${photo ? `<img src="${e(photo)}" alt="${e(employee.name)}" loading="lazy" decoding="async">` : `<span>${employee.is_admin ? 'ADM' : e(employeeInitials(employee.name))}</span>`}</div>
+      <div class="xp-avatar-frame ${employee.is_admin ? 'is-adm' : ''}">${photo ? `<img src="${e(photo)}?size=avatar" alt="${e(employee.name)}" loading="lazy" decoding="async">` : `<span>${employee.is_admin ? 'ADM' : e(employeeInitials(employee.name))}</span>`}</div>
       <div class="xp-employee-info">
         <span class="xp-rank">${employee.is_admin ? 'ADM' : `#${e(employee.rank)}`}</span>
         <h2>${e(employee.name)}</h2>
-        <p>Nivel ${e(progress.level)} -> ${e(progress.next_level)}</p>
-        ${employee.is_admin ? '<small class="xp-admin-player-note">Perfil ADM para receber XP do proprio administrador.</small>' : ''}
-        <dl><div><dt>XP do mes</dt><dd>${e(formatNumber(employee.month_xp))}</dd></div><div><dt>XP total</dt><dd>${e(formatNumber(employee.total_xp))}</dd></div></dl>
+        <p>Nível ${e(progress.level)} ${progress.is_max ? "· Máximo" : `→ ${e(progress.next_level)}`}</p>
+        ${employee.is_admin ? '<small class="xp-admin-player-note">Administrador</small>' : ''}
+        <dl><div><dt>XP do mês</dt><dd>${e(formatNumber(employee.month_xp))}</dd></div><div><dt>XP total</dt><dd>${e(formatNumber(employee.total_xp))}</dd></div></dl>
       </div>
-      <div class="xp-liquid-bar ${e(progressFillClass(progress))}"><i aria-hidden="true"></i><span>${e(formatNumber(progress.progress_xp))}/${e(formatNumber(progress.required_xp))} XP</span></div>
+      <div class="xp-liquid-bar" style="--xp-fill-ratio:${progress.percent / 100}"><i aria-hidden="true"></i><span>${progress.is_max ? "Nível máximo" : `${formatNumber(progress.progress_xp)} / ${formatNumber(progress.required_xp)} XP`}</span></div>
     </div>
-    <div class="xp-progress-line ${e(progressFillClass(progress))}" aria-label="Progresso para o proximo nivel"><i></i><span>${e(formatPercent(progress.percent))}</span></div>
+    <div class="xp-progress-line" style="--xp-fill-percent:${progress.percent}%" aria-label="Progresso para o próximo nível"><i></i><span>${e(formatPercent(progress.percent))}</span></div>
     ${deleteAction}
     ${editAction}
   </article>`;
@@ -1471,15 +1474,15 @@ function renderEmployee(req: Request, employee: EmployeeView, canManage: boolean
 
 function renderRecent(req: Request, sales: SaleRow[]): string {
   if (!sales.length) {
-    return '<section class="xp-recent xp-settings-only" aria-label="Lancamentos recentes"><h2>Ultimos lancamentos</h2><p>Nenhum lancamento ainda.</p></section>';
+    return '<section class="xp-recent xp-settings-only" aria-label="Lancamentos recentes"><h2>Últimos lançamentos</h2><p>Nenhum lançamento ainda.</p></section>';
   }
-  return `<section class="xp-recent xp-settings-only" aria-label="Lancamentos recentes"><h2>Ultimos lancamentos</h2><div class="xp-recent-list">${sales
+  return `<section class="xp-recent xp-settings-only" aria-label="Lancamentos recentes"><h2>Últimos lançamentos</h2><div class="xp-recent-list">${sales
     .map((sale) => {
       const note = cleanText(sale.note || '', 255);
       const origin = sale.source === 'ponto_punch' ? 'Ponto' : sale.source === 'home_task' ? 'Tarefa da Home' : '';
       const automatic = origin === 'Ponto' ? 'Estorno pelo Ponto' : 'Crédito automático';
       return `<article>
-        <div class="xp-recent-main"><strong>${e(sale.employee_name || 'Funcionario')}</strong><span>${e(brDate(sale.sale_date))}</span>${origin ? `<span>${origin}</span>` : ''}${note ? `<p class="xp-recent-note"><span>Observacao</span>${e(note)}</p>` : ''}</div>
+        <div class="xp-recent-main"><strong>${e(sale.employee_name || 'Funcionario')}</strong><span>${e(brDate(sale.sale_date))}</span>${origin ? `<span>${origin}</span>` : ''}${note ? `<p class="xp-recent-note"><span>Observação</span>${e(note)}</p>` : ''}</div>
         <div class="xp-recent-xp" aria-label="XP do lancamento"><span>${e(formatNumber(sale.xp_points))} XP</span></div>
         ${origin ? `<span>${automatic}</span>` : `<form method="post">${csrfField(req)}<input type="hidden" name="action" value="delete_sale"><input type="hidden" name="sale_id" value="${e(sale.id)}"><button type="submit" class="xp-mini-danger" data-xp-confirm="Cancelar este lancamento?">Cancelar</button></form>`}
       </article>`;
@@ -1544,9 +1547,48 @@ app.use((_req, res, next) => {
   res.setHeader('Expires', '0');
   next();
 });
+// The shared uploads volume is inside publicDir. Never serve it through static().
+app.use(`${BASE_PATH}/assets`, express.static(path.join(publicDir, 'assets'), {
+  index: false, dotfiles: 'ignore', setHeaders: setStaticAssetCacheHeaders,
+}));
+app.get([`${BASE_PATH}/styles.css`, `${BASE_PATH}/app.js`, `${BASE_PATH}/login-runner.js`], (req, res) => {
+  if (typeof req.query.v === 'string') {
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+    res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
+  }
+  res.sendFile(path.basename(req.path), { root: publicDir });
+});
 app.use(sessionMiddleware);
 app.use(express.urlencoded({ extended: false, limit: '128kb' }));
-app.use(BASE_PATH, express.static(publicDir, { index: false, dotfiles: 'ignore', setHeaders: setStaticAssetCacheHeaders }));
+app.get(`${BASE_PATH}/uploads/:folder/:file`, asyncRoute(async (req, res) => {
+  const user = await resolveSessionUser(req);
+  if (!user || !(await canAccessModule(user, 'xp'))) {
+    res.status(user ? 403 : 401).end();
+    return;
+  }
+  const photo = photoUrl(req.path);
+  const size = req.query.size ?? 'full';
+  if (!photo || (size !== 'avatar' && size !== 'full')) {
+    res.status(404).end();
+    return;
+  }
+  const active = await pgPool.query(
+    "SELECT 1 FROM xp_employees WHERE photo_path = $1 AND status = 'ativo' AND deleted_at IS NULL LIMIT 1", [photo],
+  );
+  if (!active.rowCount) {
+    res.status(404).end();
+    return;
+  }
+  try {
+    const preview = await readPhotoPreview(path.join(uploadRoot, photo.slice(`${BASE_PATH}/uploads/`.length)), size);
+    res.vary('Cookie');
+    res.setHeader('Cache-Control', 'private, no-cache, must-revalidate');
+    res.type('image/webp').send(preview);
+  } catch {
+    res.status(404).end();
+  }
+}));
 
 app.get([`${BASE_PATH}/health`, `${BASE_PATH}/health.php`], asyncRoute(async (_req, res) => {
   await Promise.all([pgPool.query('SELECT 1'), corePgPool.query('SELECT 1')]);
@@ -1652,14 +1694,40 @@ async function renderXpPage(req: Request, res: Response): Promise<void> {
   if (!user) return;
   const context = monthContext(req.query.month);
   const activeTab = req.query.tab === 'configuracoes' ? 'configuracoes' : 'trilha';
-  const flash = takeFlash(req);
+  const refresh = activeTab === 'trilha' ? req.get('X-XP-Refresh') : undefined;
+  const flash: Flash = refresh ? { type: '', message: '' } : takeFlash(req);
   const adminSettings = activeTab === 'configuracoes' && managerCanManage(user);
-  const [employees, profile, sales] = await Promise.all([
+  const [employees, profile, sales, viewer] = await Promise.all([
     listEmployees(context),
     adminSettings ? adminProfile() : { photo_path: '' },
     adminSettings ? recentSales(9) : [],
+    activeTab === 'trilha' ? linkedXpEmployeeId(user.id) : null,
   ]);
-  res.type('html').send(renderMain(req, user, { employees, adminProfile: profile, recentSales: sales, context, activeTab, flash }));
+  let trail = '';
+  if (activeTab === 'trilha') {
+    const requested = Number(req.query.player);
+    const selected = employees.find(p => p.id === requested) || employees.find(p => p.id === viewer) || employees[0];
+    const version = crypto.createHash('sha256').update(JSON.stringify([viewer, context.month, employees.map(p =>
+      [p.id, p.rank, p.name, p.photo_path, p.month_xp, p.total_xp])])).digest('hex');
+    if (refresh === version) {
+      res.status(204).end();
+      return;
+    }
+    let [start, end] = levelTrackBounds(employees);
+    const first = Number(req.query.start);
+    if (Number.isInteger(first) && first >= 1 && first <= XP_MAX_LEVEL) {
+      start = Math.min(first, XP_MAX_LEVEL - XP_TRACK_DYNAMIC_LEVELS + 1);
+      end = start + XP_TRACK_DYNAMIC_LEVELS - 1;
+    } else if (selected && (selected.progress.level < start || selected.progress.level > end)) {
+      [start, end] = levelTrackBounds([selected]);
+    }
+    trail = renderTrail(employees, context.month, viewer, selected?.id || 0, start, end, version);
+    if (refresh) {
+      res.type('html').send(trail);
+      return;
+    }
+  }
+  res.type('html').send(renderMain(req, user, { employees, adminProfile: profile, recentSales: sales, context, activeTab, flash, trail }));
 }
 
 app.get([`${BASE_PATH}/`, `${BASE_PATH}/index.php`, BASE_PATH], asyncRoute(async (req, res) => {

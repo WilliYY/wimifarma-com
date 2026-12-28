@@ -1,5 +1,9 @@
 # 09 - Deploy e ambiente
 
+## Trilha e fotos do XP
+
+Publique `site/home.php` e `site/xp/` junto com os serviços `wimifarma-xp-app` e `wimifarma-usuarios-app`. Valide a configuração de produção antes de recriar os dois serviços. Verifique `require("sharp").versions.sharp` com Node na imagem final Linux do XP. Preserve o volume de fotos e o banco. Não há migração para a [trilha responsiva](42-xp.md). Confira a leitura da Home por `www-data`, o conteúdo por GET, os dois endpoints de saúde, os arquivos da trilha e a recusa do acesso anônimo às fotos.
+
 ## Tarefas rápidas da Home
 
 Confira os vínculos e o índice único do XP e aplique `ops/postgres/home-tasks.sql` no banco do core antes de atualizar a Home. Após o preflight de credenciais, publique a versão correspondente do `wimifarma-xp-app`. Preserve os dados em caso de reversão. Consulte [implantação e validação](41-tarefas-home.md#implantação).

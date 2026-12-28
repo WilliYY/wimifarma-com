@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 800" preserveAspectRatio="xMidYMax slice">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#3898ed"/><stop offset=".55" stop-color="#87d8ff"/><stop offset=".9" stop-color="#ffe7a7"/>
+    </linearGradient>
+    <linearGradient id="hill" x2="0" y2="1">
+      <stop stop-color="#7dd5ad"/><stop offset="1" stop-color="#269a9c"/>
+    </linearGradient>
+    <path id="cloud" d="M0 72V56h18V42h26V30h20V14h20V0h58v14h24v28h31v-8h27v10h18v16h29v12z"/>
+    <g id="pine">
+      <path fill="#226b78" d="M-4 0h8v-30h-8Z"/>
+      <path d="M-23-12v-9h6v-9h6v-6h-6v-9h7v-9h6v-11h8v11h6v9h7v9h-6v6h6v9h6v9Z"/>
+      <path opacity=".25" fill="#144967" d="M0-62v50h23v-9h-6v-9h-6v-6h6v-9h-7v-9H4v-8Z"/>
+    </g>
+    <g id="trees"><use href="#pine" x="26" y="8"/><use href="#pine" x="94" y="18"/><use href="#pine" transform="translate(62 0) scale(1.4)"/></g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1600v800H0z"/>
+  <circle cx="1300" cy="207" r="106" fill="#fff7d2" opacity=".18"/>
+  <circle cx="1300" cy="207" r="81" fill="#fffce2" opacity=".32"/>
+  <circle cx="1300" cy="207" r="61" fill="#fff3c1"/>
+  <g fill="white" opacity=".67">
+    <use href="#cloud" x="-19" y="132"/><use href="#cloud" transform="translate(1103 182) scale(.84)"/>
+    <use href="#cloud" transform="translate(460 244) scale(.52)"/><use href="#cloud" transform="translate(1446 312) scale(.92)"/>
+    <use href="#cloud" transform="translate(811 380) scale(.65)"/><use href="#cloud" transform="translate(57 403) scale(.84)"/>
+  </g>
+  <path fill="#70b5da" d="M0 510 200 384 487 593 605 511 792 618 1083 407 1385 591 1521 481 1600 520V800H0Z"/>
+  <path fill="#c6eff9" d="m200 384-96 60 77-15 18 21 22-18 54 7zm883 23-102 74 65-21 19 15 28-32 40 29 42-8Z"/>
+  <path fill="#589dc6" d="m0 341 216 213 128-55 372 198 387-112 75 12 269-136 153 72V800H0Z"/>
+  <path fill="url(#hill)" d="m0 450 162 89 132 42 196 16 290 76 139-18 212-75 232-8 237-130V800H0Z"/>
+  <g fill="#328978">
+    <use href="#trees" x="46" y="595"/><use href="#trees" x="155" y="623"/><use href="#trees" x="420" y="686"/>
+    <use href="#trees" x="1020" y="659"/><use href="#trees" x="1283" y="630"/><use href="#trees" x="1461" y="582"/>
+  </g>
+  <path fill="#85cc61" d="m0 536 295 89 176 42 260 23 254-28 270-41 345-94V800H0Z"/>
+  <path fill="#47b372" d="m0 570 241 87 531 45 442-25 386-94V800H0Z"/>
+  <g fill="#167369">
+    <use href="#trees" transform="translate(-33 618) scale(1.94)"/><use href="#trees" transform="translate(1408 617) scale(2)"/>
+    <use href="#trees" x="223" y="664"/><use href="#trees" x="1184" y="689"/>
+  </g>
+  <path fill="#196a6d" d="M0 606 207 649 509 703 934 723 1380 659 1600 611V800H0Z"/>
+</svg>

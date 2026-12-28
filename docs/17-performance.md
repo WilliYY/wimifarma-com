@@ -4,7 +4,7 @@ Na Cotação, o ajuste de altura agrupa a leitura das medidas das células antes
 
 Na Home autenticada, as dimensões das figuras são medidas ao carregar e ao redimensionar. O movimento usa `transform`, com pausa da animação e do vídeo fora da aba ou com movimento reduzido. O perfil evita redesenhar dados iguais e suspende consultas com a aba oculta. A moldura do cartão XP usa CSS.
 
-Na trilha XP, a medição dos níveis antecede as escritas de posição. As molduras pequenas são CSS. A visualização não carrega o histórico administrativo. A preparação do perfil ADM ocorre na inicialização quando necessária, sem atualizar o cadastro a cada consulta.
+Na [trilha XP](42-xp.md), a grade responsiva limita a visualização a 20 níveis. Os SVGs `vale` e `marcos` somam 4.925 bytes no disco. A arte anterior somava 1.950.401 bytes em cinco arquivos. A comparação exclui compressão HTTP, estilos, scripts e fotos. As miniaturas usam WebP de até 192 px. A foto inteira só é solicitada ao ampliar. Sem mudança, a atualização da trilha retorna 204. O histórico administrativo fica fora da consulta da trilha e a preparação do perfil ADM ocorre na inicialização quando necessária.
 
 ## O que esta parte do sistema faz
 

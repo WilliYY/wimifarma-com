@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 88">
+  <defs>
+    <g id="isle" stroke="#103960" stroke-linejoin="round" stroke-width="3">
+      <ellipse cx="48" cy="80" rx="30" ry="5" fill="#154268" opacity=".18" stroke="none"/>
+      <path fill="#3b6489" d="m10 40 38-13 38 13v16l-8 3v9l-18 6-3 5H38l-5-5-15-6v-9l-8-3z"/>
+      <path fill="#638caa" d="M12 44v10l8 3v9l15 5 5 6h8V55z" stroke="none"/>
+      <path d="M26 57v7m12 1v4m29-13v9m-10-1v7" stroke="#24476e" stroke-width="5"/>
+      <path fill="#17816e" d="m8 32 40-14 40 14v13l-15 5-4 6-7-2-14 5-11-4-7 4-5-8-17-6z"/>
+      <path fill="#80d657" d="m8 32 40-16 40 16-40 15z"/>
+      <path d="m19 32 29-11 27 10M12 40l12 4" stroke="#d6fb77" stroke-width="4" fill="none"/>
+      <path d="m28 30 6-2m10 10 6-2m4-8 5 2" stroke="#44ac57" stroke-width="3"/>
+    </g>
+  </defs>
+  <symbol id="block" viewBox="0 0 96 88">
+    <use href="#isle"/>
+    <g stroke="#185968" stroke-width="2" stroke-linejoin="round">
+      <path fill="#2e9950" d="m52 32 3-6h-3l6-8h-4l7-12 8 12h-4l6 8h-4l2 6z"/>
+      <path fill="#abef62" d="m29 33 4-8h-3l7-12 7 12h-3l4 8z"/>
+    </g>
+  </symbol>
+  <symbol id="star" viewBox="0 0 96 88">
+    <g transform="translate(0 20) scale(1 .77)"><use href="#isle"/></g>
+    <path d="M48 3 57 18 76 22 63 36 66 55 48 46 30 55 33 36 20 22 39 18Z" fill="#ffca31" stroke="#73390f" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M48 11 53 26 66 25 49 34 34 27 43 24Z" fill="#fffaad"/>
+    <path d="M48 34 60 32 62 47 48 41 35 47Z" fill="#f89323"/>
+    <path d="M15 7v12m-6-6h12m59 21v12m-6-6h12" stroke="#fff9bf" stroke-width="4"/>
+  </symbol>
+  <symbol id="castle" viewBox="0 0 96 88">
+    <g transform="translate(0 27) scale(1 .69)"><use href="#isle"/></g>
+    <g stroke="#372d66" stroke-width="3" stroke-linejoin="round">
+      <path d="M47 22V2l16 5-16 6" fill="#fa476e"/>
+      <path d="M35 42V23h25v19" fill="#a698eb"/>
+      <path d="m31 24 16-13 17 13Z" fill="#ed5f91"/>
+      <path d="M18 28h7v6h7v-6h6v11h19V28h7v6h7v-6h7v16l-5 3v13H23V47l-5-3Z" fill="#c0bbf8"/>
+      <path d="M41 60V50q6-8 13 0v10Z" fill="#684da3"/>
+      <path d="M47 29v6M31 43v6M65 43v6" fill="none"/>
+    </g>
+  </symbol>
+</svg>

@@ -2,6 +2,8 @@
 
 ## Visibilidade na Home e no Ponto
 
+As [fotos de perfil do XP](42-xp.md) exigem sessão válida, acesso ao módulo e arquivo associado a um perfil ativo. A checagem também vale para miniaturas e imagens ampliadas já processadas. Preserve o roteamento protegido em `/xp/uploads/`. Somente a arte, os estilos e os scripts da trilha podem ser públicos.
+
 A [lista de tarefas rápidas](41-tarefas-home.md) é compartilhada somente entre as duas identidades ativas designadas. A permissão do módulo Tarefa e o perfil genérico de administrador não concedem acesso. Valide conta e sessão em toda consulta e operação, além do CSRF no POST.
 
 O login mestre exato `adm` vê todos os cartões. A grade das demais contas oculta temporariamente Miauby, Tarefas, Bloco de notas/lembretes, Indicação, Pedidos e XP. O perfil permanece como acesso ao XP para contas com permissão. O filtro de apresentação ocorre no PHP, sem alterar as permissões de acesso direto, o widget do Miauby ou a regra própria de Miauby Whats.

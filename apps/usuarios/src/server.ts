@@ -154,6 +154,7 @@ const MIAUW_WHATSAPP_INTERNAL_TOKEN = cleanEnv('USUARIOS_MIAUW_WHATSAPP_INTERNAL
   || cleanEnv('MIAUW_GUARDIAN_TOKEN')
   || cleanEnv('MIAUW_AGENT_INTERNAL_TOKEN');
 const XP_FIRST_LEVEL_REQUIREMENT = 30000;
+const XP_MAX_LEVEL = 10000;
 const XP_ADMIN_SYSTEM_KEY = 'adm';
 
 const MODULES: ModuleDefinition[] = [
@@ -318,23 +319,29 @@ function requiredForNextLevel(level: number): number {
   return Math.max(XP_FIRST_LEVEL_REQUIREMENT, Math.round(XP_FIRST_LEVEL_REQUIREMENT + extra));
 }
 
-function progressFromTotal(totalXp: number): Record<string, number> {
+function progressFromTotal(totalXp: number) {
   let level = 1;
   let levelStart = 0;
-  let remaining = Math.max(0, Math.floor(totalXp));
-  while (remaining >= requiredForNextLevel(level) && level < 10000) {
-    const required = requiredForNextLevel(level);
+  let remaining = Number.isFinite(totalXp) ? Math.max(0, Math.floor(totalXp)) : 0;
+  let required = requiredForNextLevel(level);
+  while (level < XP_MAX_LEVEL && remaining >= required) {
     remaining -= required;
     levelStart += required;
     level += 1;
+    required = requiredForNextLevel(level);
   }
-  const required = requiredForNextLevel(level);
+  const atMax = level === XP_MAX_LEVEL;
   return {
     level,
-    next_level: level + 1,
-    progress_xp: remaining,
-    required_xp: required,
-    percent: required > 0 ? Math.min(100, Math.round((remaining / required) * 10000) / 100) : 0,
+    is_max: atMax,
+    next_level: atMax ? level : level + 1,
+    level_start_xp: levelStart,
+    next_level_total_xp: atMax ? levelStart : levelStart + required,
+    progress_xp: atMax ? 0 : remaining,
+    required_xp: atMax ? 0 : required,
+    remaining_xp: atMax ? 0 : required - remaining,
+    // Only the maximum level is full. Crossing any other threshold starts the next bar.
+    percent: atMax ? 100 : Math.min(99.99, Math.round((remaining / required) * 10000) / 100),
   };
 }
 
@@ -1537,36 +1544,26 @@ async function linkedXpProfile(userId: number): Promise<Record<string, unknown> 
     [userId],
   );
   const employeeId = Number(link.rows[0]?.xp_employee_id || 0);
-  if (employeeId <= 0) return null;
+  if (!Number.isSafeInteger(employeeId) || employeeId <= 0) return null;
 
   const month = currentMonthBounds();
   const result = await xpPgPool.query<LinkedXpProfileRow>(
     `WITH totals AS (
-        SELECT employee_id, COALESCE(SUM(xp_points), 0) AS total_xp
+        SELECT employee_id, SUM(xp_points) AS total_xp,
+               SUM(xp_points) FILTER (WHERE employee_id = $4 AND sale_date BETWEEN $1::date AND $2::date) AS month_xp
           FROM xp_sales
          WHERE deleted_at IS NULL
          GROUP BY employee_id
       ),
-      month_totals AS (
-        SELECT employee_id, COALESCE(SUM(xp_points), 0) AS month_xp
-          FROM xp_sales
-         WHERE deleted_at IS NULL AND sale_date BETWEEN $1::date AND $2::date
-         GROUP BY employee_id
-      ),
       ranked AS (
-        SELECT
-          e.id,
-          e.name,
-          e.photo_path,
-          e.system_key,
-          e.updated_at,
-          COALESCE(t.total_xp, 0) AS total_xp,
-          COALESCE(m.month_xp, 0) AS month_xp,
-          ROW_NUMBER() OVER (ORDER BY COALESCE(t.total_xp, 0) DESC, (e.system_key = $3) ASC, e.name ASC) AS rank
-        FROM xp_employees e
-        LEFT JOIN totals t ON t.employee_id = e.id
-        LEFT JOIN month_totals m ON m.employee_id = e.id
-        WHERE e.status = 'ativo' AND e.deleted_at IS NULL
+        SELECT e.id, e.name, e.photo_path, e.system_key, e.updated_at,
+               COALESCE(t.total_xp, 0) AS total_xp,
+               COALESCE(t.month_xp, 0) AS month_xp,
+               ROW_NUMBER() OVER (ORDER BY COALESCE(t.total_xp, 0) DESC,
+                   (e.system_key IS NOT DISTINCT FROM $3) ASC, e.name ASC, e.id ASC) AS rank
+          FROM xp_employees e
+          LEFT JOIN totals t ON t.employee_id = e.id
+         WHERE e.status = 'ativo' AND e.deleted_at IS NULL
       )
       SELECT id::text, name, photo_path, system_key, updated_at::text, total_xp, month_xp, rank::text
         FROM ranked

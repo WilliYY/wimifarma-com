@@ -9,6 +9,8 @@
 
 ## Home, XP e Cotação
 
+Para a [trilha de XP](42-xp.md), execute `node --test scripts/test-xp-progress.cjs`, `npm --prefix apps/xp test`, `npm --prefix apps/usuarios run build` e `node --check site/xp/app.js`. Confirme em uma base isolada as metas exatas, a troca de mês em São Paulo, os empates e o cancelamento de lançamentos. Em navegador, valide cartão, foto vertical, iniciais em caso de erro, ampliação, bloqueio anônimo, níveis 1 a 20 e 21 a 40, troca de jogador, tela cheia, atualização sem dados novos e passagem de nível. Inclua larguras de 320, 390, 1.024, 1.366 e 1.920 px.
+
 - Execute `php scripts/test-home-tasks.php` com `PONTO_TEST_DSN`, `PONTO_TEST_USER` e `PONTO_TEST_PASSWORD` de um PostgreSQL descartável. A suíte usa duas conexões de teste e tabelas temporárias. Rode também `node --check site/assets/home-tasks.js` e `node --test scripts/test-xp-writes.cjs`. Confira a [validação no navegador](41-tarefas-home.md#validação) com contas fictícias.
 
 - Em uma cópia isolada, rode `php -S 127.0.0.1:18712 -t site` e `php scripts/test-home-idle.php`. O teste envia oito formulários expirados e verifica 303, aviso único e F5. Para a sessão de dez horas, use `WF_TEST_HOME_ISOLATED=1` no cliente CLI, a mesma pasta temporária do servidor e um core de teste com a conta fictícia ativa `idle_test`. Configure um segredo SSO descartável no servidor. Nunca use sessões ou dados de produção nesse teste.
