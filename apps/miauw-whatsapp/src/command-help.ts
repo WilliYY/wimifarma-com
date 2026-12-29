@@ -41,7 +41,7 @@ export const WHATSAPP_COMMAND_HELP_REGISTRY: WhatsappCommandHelpCategory[] = [
     title: 'Financeiro (card)',
     actions: [
       { label: 'Sangria', example: 'miauby sangria 10 troco' },
-      { label: 'PIX CNPJ manual', example: 'miauby pix cnpj 28,90 Sueli' },
+      { label: 'Pix recebido · Wimifarma', example: 'miauby pix 28,90' },
       { label: 'Comprovante PIX foto/PDF', example: 'envie o comprovante Pix', note: 'leitura segura; se falhar, pede o comando manual' },
     ],
   },

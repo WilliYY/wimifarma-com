@@ -94,6 +94,33 @@ const WORD_FIXES: Record<string, string> = {
   cpnj: 'cnpj',
 };
 
+// Só o WhatsApp operacional entende o atalho como uma entrada da farmácia.
+// Não complete frases livres ou mensagens recuperadas da memória da conversa.
+export function parseWhatsappPixEntry(message: string) {
+  const raw = stripActivationWord(message);
+  const clean = normalizeIntentText(raw);
+  if (!/^(?:(?:recebi|recebid[oa]|entrou|caiu|lan[cç](?:ar|a|e)|registr(?:ar|a|e)|cri(?:ar|a|e)|coloc(?:ar|a))\s+(?:um\s+)?)?pix\b/u.test(clean) || /[-−–]\s*(?:r\$\s*)?\d/iu.test(raw)
+      || raw.includes('?') || hasUnsettledPixStatus(clean)
+      || /\b(?:qual|quais|quem|quando|onde|quanto|como|ou|se|sera|simular|simule|simulacao|exemplo|consultar|consulte|total|extrato|conferir|relatorio|verificar|historico|excluir|corrigir|cancelar|devolver|estornar|agendar|transferir|mandar|envie|enviar|pagar|pessoal|nao|nunca|jamais)\b/u.test(clean)) return null;
+
+  const short = raw.match(/^(?:(?:recebi|entrou|caiu|recebid[oa]|lan[cç](?:ar|a|e)|registr(?:ar|a|e))\s+(?:um\s+)?)?pix(?:\s+(?:cnpj|cpnj|recebido))?(?:\s+|\s*:\s*)(?:(?:de|valor)\s+)?(?:r\$\s*)?(\d{1,7}(?:[.,]\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{2}|[a-z]+(?:\s+e\s+[a-z]+)?)(?:\s+rea(?:l|is))?(?:\s+(?:na\s+)?wimifarma)?[.!]?$/iu);
+  let semanticText = raw;
+  if (short) {
+    let amount = short[1];
+    if (/^[a-z]/iu.test(amount)) {
+      const [tens, units] = amount.toLowerCase().split(/\s+e\s+/);
+      const first = WORD_AMOUNT[tens];
+      const last = units ? WORD_AMOUNT[units] : 0;
+      if (!Number.isInteger(first) || tens === 'cento' || (units && (!Number.isInteger(last) || last > 9 || first < 20 || first >= 100))) return null;
+      amount = String(first + last);
+    }
+    semanticText = 'pix cnpj ' + amount;
+  }
+  const command = parsePixCnpjCommand(semanticText);
+  if (!command) return null;
+  return { semanticText, command: { ...command, raw } };
+}
+
 export function parsePixCnpjCommand(message: string): PixCnpjCommand | null {
   const raw = stripActivationWord(message).replace(/[?!;]+$/g, '').trim();
   const normalized = normalizeIntentText(raw);
@@ -121,7 +148,7 @@ export function parsePixCnpjCommand(message: string): PixCnpjCommand | null {
     if (hasConfusingAmount(normalized)) {
       return invalidCommand(base, 'invalid_amount', 'Nao registrei. Valor ficou confuso.');
     }
-    return invalidCommand(base, 'missing_amount', 'Faltou o valor. Me mande assim: miauby pix cnpj 28,90 sueli.');
+    return invalidCommand(base, 'missing_amount', 'Faltou o valor. Envie, por exemplo, Pix 28,90.');
   }
 
   if (amount.negative || amount.cents <= 0) {
@@ -144,7 +171,7 @@ export function parsePixCnpjCommand(message: string): PixCnpjCommand | null {
 }
 
 export function formatPixCnpjCreateError(command: PixCnpjCommand): string {
-  if (command.error === 'missing_amount') return 'Faltou o valor. Me mande assim: miauby pix cnpj 28,90 sueli.';
+  if (command.error === 'missing_amount') return 'Faltou o valor. Envie, por exemplo, Pix 28,90.';
   if (command.error === 'invalid_value') return 'Valor invalido para PIX CNPJ.';
   if (command.error === 'invalid_amount') return 'Nao registrei. Valor ficou confuso.';
   return command.error_message || 'Nao registrei. Valor ficou confuso.';

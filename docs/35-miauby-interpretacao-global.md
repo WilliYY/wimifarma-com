@@ -53,6 +53,8 @@ E retorna:
 
 `registrar_pix_cnpj` aceita recebimento explicitamente destinado a empresa/CNPJ/farmacia sem exigir o nome Miauby. Exemplos: `recebi pix de 28,90 na conta da farmacia` e os formatos antigos `pix cnpj 28,90 sueli`. Pix generico, como `recebi pix 28,90`, retorna `ambiguous`, `canonical_message=''`, `missing=['destino']` e pergunta se foi na empresa/CNPJ ou em conta pessoal. O parser direto recusa essa frase; indisponibilidade do interpretador nao pode transforma-la em entrada.
 
+No WhatsApp operacional, o atalho autônomo `pix 15,00` ou `recebi pix 15,00` declara a entrada da farmácia. O bridge delimita a mensagem inteira e envia `pix cnpj 15,00` ao interpretador. A exceção vale somente para o comando original ou a transcrição aceita. O chat interno e as frases livres continuam com as regras acima. Uma resposta `blocked` ou `ambiguous` interrompe a escrita.
+
 CNPJ de pagador, CPF, telefone, datas, horarios, saldo e tarifa nao fornecem valor nem destino. Falta de valor retorna `missing=['valor']`; valores negativos preservam o sinal para serem recusados. Valor explicitamente rotulado tem prioridade sobre metadados, mas valores elegiveis conflitantes pedem esclarecimento. A mensagem canonica preserva o rotulo `valor` quando presente. Negacao, pergunta, pagamento/envio e conta pessoal nao produzem comando de entrada. Responsavel explicitamente informado e separado dos metadados, mas a identidade oficial segue sendo validada pelo canal/modulo. As regressoes ficam em `semantic-command.test.ts` e `pix-cnpj-command.test.ts`.
 
 ## Comandos cobertos

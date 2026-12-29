@@ -47,6 +47,7 @@ import {
 import {
   formatPixCnpjCreateError,
   parsePixCnpjCommand,
+  parseWhatsappPixEntry,
   type PixCnpjCommand,
 } from './pix-cnpj-command.js';
 import {
@@ -842,11 +843,7 @@ const PIX_RECEIPT_TARGET_NOT_FOUND_REPLY = 'Nao achei nosso CNPJ nesse comprovan
 const PIX_CNPJ_MANUAL_HINT_REPLY = [
   'Não consegui ler esse comprovante com segurança 😿',
   '',
-  'Para lançar manualmente, me envie:',
-  'miauby pix cnpj valor responsável',
-  '',
-  'Exemplo:',
-  'miauby pix cnpj 65 Bruno',
+  'Para lançar manualmente como Wimifarma, envie o valor. Exemplo: Pix 65,00.',
 ].join('\n');
 const PIX_RECEIPT_NOT_LIKE_REPLY = 'Isso ai é um comprovante pix?';
 const AUDIO_TRANSCRIPTION_UNCLEAR_REPLY = 'Nao consegui entender bem esse audio. Me manda em texto ou grava de novo falando uma frase clara.';
@@ -4351,22 +4348,25 @@ async function processQueueRow(row: QueueRow): Promise<void> {
       replyAsAudio = false;
     }
     const automaticReceiptHandled = PIX_RECEIPT_AUTO_WIMIFARMA_ENABLED && incomingPixReceiptMedia && mediaFailureReply !== null;
-    const reportDialogReply = automaticReceiptHandled ? null : await maybeHandleReportDialogReply(row, effectiveBodyText, senderModuleHashes, whatsappUserContext);
+    const pixEntry = !audioFailureReply && !mediaFailureReply
+      ? incomingPixEntry(row, effectiveBodyText) : null;
+    const skipDialogs = automaticReceiptHandled || pixEntry !== null;
+    const reportDialogReply = skipDialogs ? null : await maybeHandleReportDialogReply(row, effectiveBodyText, senderModuleHashes, whatsappUserContext);
     effectiveBodyText = row.body_text;
-    const encomendaProductReply = automaticReceiptHandled || reportDialogReply ? null : await maybeHandleEncomendaProductReply(row, whatsappUserContext, senderModuleHashes);
-    const taskSelectionReply = automaticReceiptHandled || reportDialogReply || encomendaProductReply ? null : await maybeHandleTaskSelectionReply(row);
-    const pedidoSelectionReply = automaticReceiptHandled || reportDialogReply || encomendaProductReply || taskSelectionReply ? null : await maybeHandlePedidoSelectionReply(row, senderModuleHashes);
-    const taskTargetSelectionReply = automaticReceiptHandled || reportDialogReply || encomendaProductReply || taskSelectionReply || pedidoSelectionReply ? null : await maybeHandleTaskTargetSelectionReply(row, whatsappUserContext);
-    const responsibleSelectionReply = automaticReceiptHandled || reportDialogReply || encomendaProductReply || taskSelectionReply || pedidoSelectionReply || taskTargetSelectionReply ? null : await maybeHandleResponsibleSelectionReply(row, whatsappUserContext);
-    const confirmationReply = automaticReceiptHandled ? null : reportDialogReply || encomendaProductReply || taskSelectionReply || pedidoSelectionReply || taskTargetSelectionReply || responsibleSelectionReply || await maybeHandleConfirmationReply(row, whatsappUserContext);
-    const structuredConversation = confirmationReply || audioFailureReply || mediaFailureReply
+    const encomendaProductReply = skipDialogs || reportDialogReply ? null : await maybeHandleEncomendaProductReply(row, whatsappUserContext, senderModuleHashes);
+    const taskSelectionReply = skipDialogs || reportDialogReply || encomendaProductReply ? null : await maybeHandleTaskSelectionReply(row);
+    const pedidoSelectionReply = skipDialogs || reportDialogReply || encomendaProductReply || taskSelectionReply ? null : await maybeHandlePedidoSelectionReply(row, senderModuleHashes);
+    const taskTargetSelectionReply = skipDialogs || reportDialogReply || encomendaProductReply || taskSelectionReply || pedidoSelectionReply ? null : await maybeHandleTaskTargetSelectionReply(row, whatsappUserContext);
+    const responsibleSelectionReply = skipDialogs || reportDialogReply || encomendaProductReply || taskSelectionReply || pedidoSelectionReply || taskTargetSelectionReply ? null : await maybeHandleResponsibleSelectionReply(row, whatsappUserContext);
+    const confirmationReply = skipDialogs ? null : reportDialogReply || encomendaProductReply || taskSelectionReply || pedidoSelectionReply || taskTargetSelectionReply || responsibleSelectionReply || await maybeHandleConfirmationReply(row, whatsappUserContext);
+    const structuredConversation = pixEntry || confirmationReply || audioFailureReply || mediaFailureReply
       ? null
       : await maybeHandleStructuredConversation(row, effectiveBodyText, whatsappUserContext, senderModuleHashes);
     const reply = confirmationReply
       || audioFailureReply
       || mediaFailureReply
       || structuredConversation?.reply
-      || await requestWhatsappReply(structuredConversation?.message || effectiveBodyText, row.trace_id, row.sender_phone_mask, senderModuleHashes, whatsappUserContext, row);
+      || await requestWhatsappReply(structuredConversation?.message || effectiveBodyText, row.trace_id, row.sender_phone_mask, senderModuleHashes, whatsappUserContext, row, pixEntry);
     const replyLatencyMs = Date.now() - replyStartedAt;
     const confirmation = reply.confirmation
       ? await createPendingConfirmation(row, reply.confirmation)
@@ -8836,7 +8836,33 @@ function confirmationFromToolEvents(events: unknown): WhatsappConfirmationDraft 
   return null;
 }
 
-async function requestWhatsappReply(message: string, traceId: string, senderMask: string, senderHashes: string[], userContext: WhatsappUserContext, row?: QueueRow): Promise<ReplyResult> {
+// Só a mensagem recebida pode iniciar uma entrada. Uma seleção, legenda ou
+// resposta reescrita pela memória nunca vira uma nova autorização financeira.
+function incomingPixEntry(row: QueueRow, text: string) {
+  if (!text || text !== row.body_text || isMissingPrefixHelpOnly(row) || isPixReceiptGeneratedCommand(text)) return null;
+  if (isAudioMessageType(row.message_type)) {
+    if (row.payload_summary?.activation_prefix_from_audio !== true) return null;
+  } else if (!/^(?:conversation|extendedTextMessage|text|textMessage)$/i.test(row.message_type)) {
+    return null;
+  }
+  const prefixAlreadyChecked = REQUIRE_PREFIX && row.payload_summary?.activation_prefix_accepted === true;
+  if (!prefixAlreadyChecked) {
+    const activation = parseActivationPrefix(text, PREFIX, true);
+    if (!activation.accepted && (REQUIRE_PREFIX || !ALLOW_COMMANDS_WITHOUT_PREFIX)) return null;
+    if (activation.accepted) text = activation.text;
+  }
+  return parseWhatsappPixEntry(text);
+}
+
+async function requestWhatsappReply(
+  message: string,
+  traceId: string,
+  senderMask: string,
+  senderHashes: string[],
+  userContext: WhatsappUserContext,
+  row?: QueueRow,
+  pixEntry: ReturnType<typeof incomingPixEntry> = null,
+): Promise<ReplyResult> {
   const allowedCards = await allowedModuleCardsForHashes(senderHashes);
   const preSemanticRoute = choosePreSemanticRoute(message, isMissingPrefixHelpOnly(row));
   if (preSemanticRoute.kind === 'missing_prefix') {
@@ -8878,7 +8904,7 @@ async function requestWhatsappReply(message: string, traceId: string, senderMask
       };
     }
   }
-  const semantic = await resolveSemanticMessage(message, {
+  const semantic = await resolveSemanticMessage(pixEntry?.semanticText ?? message, {
     url: AGENT_INTERPRET_URL,
     token: INTERNAL_TOKEN,
     timeoutMs: AGENT_INTERPRET_TIMEOUT_MS,
@@ -8889,6 +8915,12 @@ async function requestWhatsappReply(message: string, traceId: string, senderMask
       engine: 'local',
       reason: semantic.status === 'blocked' ? 'semantic_command_blocked' : 'semantic_command_ambiguous',
     };
+  }
+  if (pixEntry) {
+    if (semantic.status === 'resolved' && semantic.intent !== 'registrar_pix_cnpj') {
+      return { text: 'Não consegui identificar um único Pix recebido. Confira o comando.', engine: 'blocked', reason: 'pix_text_conflicting_intent' };
+    }
+    return registerWhatsappPixText(pixEntry.command, traceId, senderMask, userContext, allowedCards);
   }
   if (semantic.status === 'resolved' && semantic.intent === 'consultar_cotacao') {
     const lookup = await resolveCotacaoLookup(semantic, {
@@ -8995,50 +9027,8 @@ async function requestWhatsappReply(message: string, traceId: string, senderMask
       };
     }
   }
-  const pixCnpjCreate = isPixReceiptGeneratedCommand(message) ? null : parsePixCnpjCommand(message);
-  if (pixCnpjCreate) {
-    if (!moduleAllowed(allowedCards, 'financeiro')) {
-      await mergeWhatsappEventSummaryByTrace(traceId, {
-        pix_cnpj_manual_attempted: true,
-        pix_cnpj_manual_outcome: 'blocked_module',
-      });
-      return {
-        text: forbiddenModuleReply('financeiro', allowedCards),
-        engine: 'blocked',
-        reason: 'blocked_module:pix_cnpj_create',
-      };
-    }
-    if (!pixCnpjCreate.ok) {
-      await mergeWhatsappEventSummaryByTrace(traceId, {
-        pix_cnpj_manual_attempted: true,
-        pix_cnpj_manual_outcome: safeText(pixCnpjCreate.error || 'invalid', 60),
-      });
-      return {
-        text: formatPixCnpjCreateError(pixCnpjCreate),
-        engine: 'local',
-        reason: `pix_cnpj_invalid:${pixCnpjCreate.error || 'unknown'}`,
-      };
-    }
-    if (isPharmacyUserContext(userContext) && !safeText(pixCnpjCreate.responsible_hint, 80)) {
-      return requestResponsibleSelectionForPharmacy(
-        row,
-        'pix_cnpj',
-        pixCnpjCommandPayload(pixCnpjCreate),
-        pixCnpjResponsibleIntroFromCommand(pixCnpjCreate),
-      );
-    }
-    if (isPharmacyUserContext(userContext) && safeText(pixCnpjCreate.responsible_hint, 80)) {
-      const responsible = await resolveCoreUserByNameHint(pixCnpjCreate.responsible_hint);
-      if (!responsible) {
-        return requestResponsibleSelectionForPharmacy(
-          row,
-          'pix_cnpj',
-          pixCnpjCommandPayload(pixCnpjCreate),
-          'Nao achei esse usuario. Escolha da lista.',
-        );
-      }
-    }
-    return createPixCnpjFromWhatsapp(pixCnpjCreate, traceId, senderMask, userContext);
+  if (!isPixReceiptGeneratedCommand(message) && (semantic.intent === 'registrar_pix_cnpj' || parsePixCnpjCommand(message))) {
+    return { text: 'Não registrei um Pix. Para lançar uma entrada, envie o valor em uma nova mensagem. Exemplo: Pix 15,00.', engine: 'blocked', reason: 'pix_text_not_explicit' };
   }
   const sangriaCreate = parseSangriaCommand(message);
   if (sangriaCreate) {
@@ -10089,10 +10079,6 @@ function pixReceiptResponsibleIntroFromExtraction(extraction: PixReceiptExtracti
     date ? `Data: ${date}` : '',
     targetType ? `Tipo: ${targetType}` : '',
   ].filter(Boolean).join('\n');
-}
-
-function pixCnpjResponsibleIntroFromCommand(command: PixCnpjCommand): string {
-  return `PIX CNPJ identificado: ${command.amount_label || moneyForCommand(command.amount_cents / 100)}.`;
 }
 
 function pixReceiptCommandMessage(extraction: PixReceiptExtraction, targetMatch: PixReceiptTargetMatch): string {
@@ -16201,6 +16187,33 @@ function formatPixCnpjRegisteredReply(command: PixCnpjCommand, resolved: Resolve
   if (duplicate) return 'PIX CNPJ ja registrado. Nao dupliquei \u{1F63C}';
   const obs = safeOutboundText(resolved.publicObservation, 90);
   return `PIX CNPJ lancado: ${command.amount_label} - ${resolved.replyName}${obs ? ` - ${obs}` : ''}.`;
+}
+
+async function registerWhatsappPixText(
+  command: PixCnpjCommand,
+  traceId: string,
+  senderMask: string,
+  userContext: WhatsappUserContext,
+  allowedCards: WhatsappModuleCard[],
+): Promise<ReplyResult> {
+  if (!moduleAllowed(allowedCards, 'financeiro') || (!userContext.linked && userContext.role === 'whatsapp_core_user')) {
+    await mergeWhatsappEventSummaryByTrace(traceId, { pix_cnpj_manual_attempted: true, pix_cnpj_manual_outcome: 'blocked_module' });
+    return { text: forbiddenModuleReply('financeiro', allowedCards), engine: 'blocked', reason: 'blocked_module:pix_cnpj_create' };
+  }
+  if (!CONFIRMED_ACTIONS_ENABLED || !INTERNAL_TOKEN || !traceId) {
+    return { text: 'O lançamento automático está desativado. Não registrei o Pix.', engine: 'blocked', reason: 'pix_text_writes_disabled' };
+  }
+  if (!command.ok) {
+    await mergeWhatsappEventSummaryByTrace(traceId, { pix_cnpj_manual_attempted: true, pix_cnpj_manual_outcome: command.error });
+    return { text: formatPixCnpjCreateError(command), engine: 'blocked', reason: 'pix_cnpj_invalid:' + command.error };
+  }
+  return createPixCnpjFromWhatsapp(command, traceId, senderMask, userContext, undefined, {
+    responsibleName: 'Wimifarma',
+    replyName: 'Wimifarma',
+    actorUserId: userContext.linked ? userContext.id : null,
+    publicObservation: safeOutboundText(command.observation, 120),
+    auditObservation: 'Responsavel informado: Wimifarma.',
+  });
 }
 
 async function createPixCnpjFromWhatsapp(
