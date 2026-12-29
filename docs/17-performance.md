@@ -4,7 +4,9 @@ Na Cotação, o ajuste de altura agrupa a leitura das medidas das células antes
 
 Na Home autenticada, as dimensões das figuras são medidas ao carregar e ao redimensionar. O movimento usa `transform`, com pausa da animação e do vídeo fora da aba ou com movimento reduzido. O perfil evita redesenhar dados iguais e suspende consultas com a aba oculta. A moldura do cartão XP usa CSS.
 
-Na [trilha XP](42-xp.md), os 100 níveis usam cinco fundos SVG e dois arquivos de símbolos compartilhados. O navegador lê as medidas das cinco regiões antes de reposicionar os níveis e redesenhar as rotas. A navegação por região usa âncoras da própria página. As miniaturas usam WebP de até 192 px. A foto inteira só é solicitada ao ampliar. Sem mudança, a atualização da trilha retorna 204. O histórico administrativo fica fora da consulta da trilha e a preparação do perfil ADM ocorre na inicialização quando necessária.
+Na [trilha XP](42-xp.md), os 100 níveis usam cinco fundos SVG e três arquivos de símbolos compartilhados. O navegador lê as medidas das cinco regiões antes de reposicionar os níveis e redesenhar as rotas. A navegação por região usa âncoras da própria página. As miniaturas usam WebP de até 192 px. A foto inteira só é solicitada ao ampliar. Sem mudança, a atualização da trilha retorna 204. O histórico administrativo fica fora da consulta da trilha e a preparação do perfil ADM ocorre na inicialização quando necessária.
+
+Um `IntersectionObserver` por mapa limita os efeitos CSS às regiões visíveis. A arte das ilhas se desloca entre 3 px acima e 2 px abaixo da posição inicial. Os botões, rótulos e rotas ficam fixos. Ao ocultar a aba ou abrir os detalhes, a animação do mapa pausa. O mapa permanece utilizável sem o observador ou o armazenamento local.
 
 ## O que esta parte do sistema faz
 

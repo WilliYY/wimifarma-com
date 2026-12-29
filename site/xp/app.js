@@ -60,7 +60,25 @@
         let frame = 0;
 
         const regions = () => Array.from(world.querySelectorAll('.xp-region'));
-        const motion = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+        const motionKey = 'wf-xp-motion-paused';
+        let paused = false;
+        try { paused = localStorage.getItem(motionKey) === '1'; } catch { /* Session only. */ }
+        const motion = () => reduced.matches || paused ? 'instant' : 'smooth';
+        const scenery = 'IntersectionObserver' in window && new IntersectionObserver(entries => {
+            for (const entry of entries) entry.target.classList.toggle('in-view', entry.isIntersecting);
+        }, { rootMargin: '-54px 0px 0px' }); // The sticky map bar covers the first 54px.
+        function syncMotion() {
+            const button = get('motion');
+            if (!button) return;
+            button.hidden = reduced.matches || !scenery;
+            button.title = paused ? 'Retomar animações' : 'Pausar animações';
+            button.setAttribute('aria-label', button.title);
+            world.classList.toggle('is-paused', paused);
+            world.classList.toggle('is-moving', !paused && !reduced.matches && !document.hidden);
+        }
+        reduced.addEventListener?.('change', syncMotion);
+        document.addEventListener('visibilitychange', syncMotion);
         // Read all region sizes before moving any stops. The direction continues across
         // borders even on mobile, where each region contains an odd number of rows.
         function positionMap() {
@@ -189,7 +207,15 @@
             const needed = Number(node.dataset.threshold) - Number(selected.dataset.total);
             const mark = node.dataset.landmark;
             const detail = openDetail('Nível ' + n + (mark ? ' · ' + mark : ''));
-            if (mark) detail.append(node.querySelector('.xp-treasure svg').cloneNode(true));
+            const region = node.closest('.xp-region');
+            const scene = document.createElement('div');
+            scene.className = 'xp-postcard ' + Array.from(region.classList).find(c => c.startsWith('xp-region-'));
+            const island = node.querySelector('.xp-island').cloneNode(true);
+            island.querySelector('.xp-visitors')?.remove();
+            const caption = document.createElement('span');
+            caption.textContent = region.querySelector('h2 span').textContent;
+            scene.append(island, caption);
+            detail.append(scene);
             const amount = document.createElement('strong');
             amount.textContent = fmt(node.dataset.threshold) + ' XP acumulados';
             const description = document.createElement('p');
@@ -218,6 +244,14 @@
             const current = players.find(b => b.dataset.xpFocusEmployee === world.dataset.selected) || players[0];
             select(current);
             world.querySelectorAll('[data-xp-track]').forEach(track => observer.observe(track));
+            if (scenery) world.querySelectorAll('.xp-region, .xp-level').forEach(el => scenery.observe(el));
+            const toggle = get('motion');
+            if (toggle) toggle.onclick = () => {
+                paused = !paused;
+                syncMotion();
+                try { localStorage.setItem(motionKey, paused ? '1' : '0'); } catch { /* Session only. */ }
+            };
+            syncMotion();
             get('return').onclick = event => {
                 if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 const own = players.find(b => b.dataset.xpFocusEmployee === world.dataset.viewer);
@@ -239,6 +273,7 @@
                 detail.append(photo);
             };
             const dialog = world.querySelector('dialog');
+            dialog.onclose = () => { if (!dialog.open) dialog.querySelector('[data-xp-detail]').replaceChildren(); };
             dialog.onclick = event => { if (event.target === dialog) dialog.close(); };
             levels().forEach(node => { node.onclick = () => showLevel(node); });
             players.forEach(player => {
@@ -269,9 +304,11 @@
                 const focus = active.dataset.xpLevel || active.dataset.xpFocusEmployee;
                 const key = active.dataset.xpLevel ? 'level' : 'focus-employee';
                 observer.disconnect();
+                if (scenery) scenery.disconnect();
                 world.replaceWith(next);
                 world = next;
                 bind();
+                if (active.hasAttribute('data-xp-motion')) get('motion')?.focus({ preventScroll: true });
                 if (focus && /^\d+$/.test(focus)) world.querySelector('[data-xp-' + key + '="' + focus + '"]')?.focus({ preventScroll: true });
                 if (before.xpFocusEmployee === selected.dataset.xpFocusEmployee && Number(selected.dataset.level) > Number(before.level)) {
                     const notice = world.querySelector('.xp-announcement');

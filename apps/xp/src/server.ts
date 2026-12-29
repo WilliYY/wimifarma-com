@@ -1207,7 +1207,7 @@ function renderLogin(req: Request, error = ''): string {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>XP - Wimifarma</title>
     <link rel="icon" type="image/png" href="/cashback/favicon.png">
-    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261228map100">
+    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261228ilhas">
     <script src="${BASE_PATH}/login-runner.js?v=20260522a" defer></script>
 </head>
 <body class="xp-login-body">
@@ -1248,10 +1248,10 @@ function renderMain(req: Request, user: User, data: { employees: EmployeeView[];
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>XP - Wimifarma</title>
     <link rel="icon" type="image/png" href="/cashback/favicon.png">
-    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261228map100">
+    <link rel="stylesheet" href="${BASE_PATH}/styles.css?v=20261228ilhas">
     <link rel="stylesheet" href="/miauw/widget.css?v=20260610-miauby-video">
-    <script src="${BASE_PATH}/app.js?v=20261228map100" defer></script>
-    <script src="/miauw/widget.js?v=20260610-miauby-video" defer></script>
+    <script src="${BASE_PATH}/app.js?v=20261228ilhas" defer></script>
+    <script src="/miauw/widget.js?v=20261228ilhas" defer></script>
 </head>
 <body class="xp-app-body ${activeTab === 'trilha' ? 'is-trail-view' : 'is-settings-view'}">
     <header class="xp-topbar">
@@ -1389,10 +1389,11 @@ function renderTrail(employees: EmployeeView[], month: string, viewer: number | 
       const mark = (level - 1) % XP_TRACK_BASE_LEVELS + 1;
       const name = level % 5 === 0 ? region.marks[Math.floor((level - first) / 5)] : '';
       const label = `Nível ${level}${name ? ' · ' + name : ''}`;
+      const island = name ? 'platform' : region.id + (level % 3 === 0 ? '-alt' : '');
       levels.push(`<button type="button" class="xp-level xp-level-${name ? 'landmark' : 'block'}" data-xp-level="${level}" data-threshold="${threshold}"
           ${name ? `data-landmark="${name}" title="${label}"` : ''} aria-label="${label}, ${formatNumber(threshold)} XP${group.length ? ', ' + e(group.map(p => p.name).join(', ')) : ''}">
           <span class="xp-island">
-            <svg class="xp-base" viewBox="0 0 96 88" aria-hidden="true"><use href="/xp/assets/marcos.svg?v=2#${name ? 'platform' : region.id}"/></svg>
+            <svg class="xp-base" viewBox="0 0 96 88" aria-hidden="true"><use href="/xp/assets/marcos.svg?v=3#${island}"/></svg>
             ${name ? `<span class="xp-treasure">${icon(mark)}</span>` : ''}
             ${group.length ? `<span class="xp-visitors">${group.slice(0, 2).map(renderAvatar).join('')}${group.length > 2 ? `<b>+${group.length - 2}</b>` : ''}</span>` : ''}
           </span>
@@ -1404,7 +1405,11 @@ function renderTrail(employees: EmployeeView[], month: string, viewer: number | 
     const range = `Níveis ${first} a ${last}`;
     shortcuts.push(`<a href="#${id}" data-xp-jump aria-label="${region.name}, ${range}" title="${region.name} · ${range}">${icon((first - 1) % XP_TRACK_BASE_LEVELS + 5)}<span>${region.short}</span></a>`);
     regions.push(`<section class="xp-region xp-region-${region.id}" id="${id}" aria-labelledby="${id}-title">
-      <h2 id="${id}-title"><b>${String(index + 1).padStart(2, '0')}</b>${region.name}<small>${range}</small></h2>
+      <div class="xp-sky" aria-hidden="true"></div>
+      <h2 id="${id}-title">
+        <svg class="xp-traveler" viewBox="0 0 48 40" aria-hidden="true"><use href="/xp/assets/viajantes.svg?v=1#${region.id}"/></svg>
+        <b>${String(index + 1).padStart(2, '0')}</b><span>${region.name}</span><small>${range}</small>
+      </h2>
       <div class="xp-track" data-xp-track>
         <svg class="xp-route" aria-hidden="true" preserveAspectRatio="none"><polyline/><polyline/><polyline/></svg>
         ${levels.join('')}
@@ -1432,8 +1437,11 @@ function renderTrail(employees: EmployeeView[], month: string, viewer: number | 
     <div class="xp-mapbar">
       <nav aria-label="Regiões da trilha">${shortcuts.join('')}</nav>
       <div class="xp-map-actions">
-        <a href="${e(route)}" data-xp-return ${!viewer ? 'hidden' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 0v5m0 14v5M0 12h5m14 0h5"/></svg>Meu nível</a>
+        <a href="${e(route)}" data-xp-return aria-label="Meu nível" title="Meu nível" ${!viewer ? 'hidden' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 0v5m0 14v5M0 12h5m14 0h5"/></svg><span>Meu nível</span></a>
         <a href="#xp-ranking" aria-label="Ranking" title="Ranking"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H2q0 7 6 7m9-7h5q0 7-6 7m-4 2v6m-5 1h10"/></svg><span>Ranking</span></a>
+        <button type="button" data-xp-motion aria-label="Pausar animações" title="Pausar animações" hidden>
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 4h5v16H5zm9 0h5v16h-5z"/><path d="M6 3v18l15-9z"/></svg>
+        </button>
         <button type="button" data-xp-fullscreen aria-label="Tela cheia" title="Tela cheia" hidden>
           <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></svg><span>Tela cheia</span>
         </button>

@@ -122,11 +122,14 @@ ROLLBACK;`);
       }
     }
     assert.equal(marks.size, 20);
-    for (const sprite of ['tesouros', 'marcos']) {
+    assert.equal((html.match(/data-xp-motion/g) || []).length, 1);
+    assert.equal((html.match(/class="xp-traveler"/g) || []).length, 5);
+    for (const sprite of ['tesouros', 'marcos', 'viajantes']) {
       const svg = fs.readFileSync(path.join(root, 'site/xp/assets', sprite + '.svg'), 'utf8');
       const ids = new Set([...svg.matchAll(/<symbol id="([^"]+)"/g)].map(match => match[1]));
       const refs = [...html.matchAll(/assets\/(\w+)\.svg\?v=\d+#([\w-]+)/g)].filter(match => match[1] === sprite);
       assert.ok(refs.length > 0);
+      if (sprite === 'viajantes') assert.equal(new Set(refs.map(ref => ref[2])).size, 5);
       for (const ref of refs) assert.ok(ids.has(ref[2]), 'Missing symbol ' + ref[2]);
     }
     assert.ok(html.includes('Coroa de campeão'));

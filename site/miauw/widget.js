@@ -1245,6 +1245,8 @@
   };
 
   const maybeShowAmbientNudge = () => {
+    // Na trilha, o atalho fica no topo e a fala decorativa sairia da tela.
+    if (document.body.matches('.xp-app-body.is-trail-view')) return;
     if (!alertNudge || state.open || state.alertCount > 0) return;
     if (!alertNudge.hidden && alertNudge.classList.contains('is-visible')) return;
 

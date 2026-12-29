@@ -9,6 +9,8 @@
       <path fill="#80d657" d="m8 32 40-16 40 16-40 15z"/>
       <path d="m19 32 29-11 27 10M12 40l12 4" stroke="#d6fb77" stroke-width="4" fill="none"/>
       <path d="m28 30 6-2m10 10 6-2m4-8 5 2" stroke="#44ac57" stroke-width="3"/>
+      <path d="M12 63h7v6h-7zm12 10h4v4h-4zm51-2h6v5h-6z" fill="#345479" stroke="none"/>
+      <path d="M12 63h5v3h-5zm63 8h4v2h-4z" fill="#97c8df" stroke="none"/>
     </g>
   </defs>
   <symbol id="platform" viewBox="0 0 96 88">
@@ -40,6 +42,46 @@
       <path fill="#fff3a5" d="m27 31 9-11v7l23-9 8-6 4 1-6 9-22 10z"/>
     </g>
     <path d="M44 14h5" stroke="#e2fbff" stroke-width="4"/>
+  </symbol>
+  <symbol id="vale-alt" viewBox="0 0 96 88">
+    <use href="#isle"/>
+    <g stroke="#382d4d" stroke-width="3" stroke-linejoin="round">
+      <path fill="#ffe4a1" d="M30 18h32v16H30zM54 4h7v14h-7z"/>
+      <path fill="#ff6046" d="M24 20v-5h6v-5h6V5h6V2h8v3h6v5h6v5h6v5z"/>
+      <path fill="#c25533" d="M37 34V24h7v10z"/>
+      <path fill="#86faff" d="M50 24h7v6h-7z"/>
+    </g>
+    <path stroke="#ffbf54" stroke-width="3" d="M36 13h6V8h6"/>
+  </symbol>
+  <symbol id="costa-alt" viewBox="0 0 96 88">
+    <use href="#isle"/>
+    <path stroke="#193558" stroke-width="4" d="M47 4v32"/>
+    <path fill="#fc5969" stroke="#193558" stroke-width="3" d="M21 22v-6h5v-5h7V7h9V4h10v3h9v4h7v5h5v6z"/>
+    <path fill="#fff9bb" d="M32 20v-5h5v-5h5V7h3v5h-3v8zm20 0v-8h-3V7h3v3h5v5h5v5z"/>
+    <path fill="#ffe789" stroke="#643735" stroke-width="2" d="M57 27h13l5 8H62z"/>
+  </symbol>
+  <symbol id="dunas-alt" viewBox="0 0 96 88">
+    <use href="#isle"/>
+    <path stroke="#4c3045" stroke-width="3" fill="#ffd553" d="M47 5h11v6h4v5h5v6h4v6h4v5H22v-5h4v-6h4v-6h5v-5h6V5z"/>
+    <path fill="#784368" d="M46 9h5v9h4v7h5v7H36v-7h5v-7h5z"/>
+    <path stroke="#f74454" stroke-width="4" d="M39 2l7 7m7-7-7 7"/>
+  </symbol>
+  <symbol id="geada-alt" viewBox="0 0 96 88">
+    <use href="#isle"/>
+    <g fill="#fff" stroke="#132c45" stroke-width="3">
+      <path d="M35 31v-8h6v-6h-3V8h5V4h11v4h5v9h-4v6h6v8h-5v5H40v-5zM44 11v4m9-4v4M37 26l-9-7m31 7 9-7"/>
+      <path d="M35 7h27M41 6V1h14v5" fill="#294462"/>
+    </g>
+    <path stroke="#d83e8c" stroke-width="5" d="M37 20h21m-4 0v10"/>
+  </symbol>
+  <symbol id="cosmos-alt" viewBox="0 0 96 88">
+    <use href="#isle"/>
+    <g stroke="#18264d" stroke-width="3" stroke-linejoin="round">
+      <path fill="#a1d7ed" d="M30 34V17h35v17z"/>
+      <path fill="#fbffb2" d="M26 20v-6h4V9h6V4h19v4h5v6h4v6z"/>
+      <path fill="#6193bc" d="m44 14 21-12 5 8-21 10zM40 33v-8h12v8z"/>
+      <path fill="#fff" d="M60 4l7-3 6 10-7 3z"/>
+    </g>
   </symbol>
   <symbol id="block" viewBox="0 0 96 88">
     <use href="#vale"/>
