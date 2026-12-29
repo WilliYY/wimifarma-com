@@ -10,7 +10,7 @@ $publicHosts = array('wimifarma.com', 'www.wimifarma.com');
 $isPublicHost = in_array($hostName, $publicHosts, true);
 $baseUrl = $isPublicHost ? 'https://wimifarma.com' : '';
 $homeLogoUrl = wf_home_asset('assets/img/logo-wimifarma-home-animated.svg') . '?v=20260609-logo-animada-use';
-$homeLoginLogoUrl = wf_home_asset('assets/img/logo-wimifarma-opala.webp');
+$homeLoginLogoUrl = wf_home_asset('assets/img/logo-wimifarma-opala-fixa.webp');
 $homeLoginPromoVideoUrl = wf_home_asset('assets/video/login-redirecionado.mp4') . '?v=20260601-login-redirect';
 $homeLoginPromoUrl = 'https://wimifarma.com.br';
 $homeLoginError = '';
@@ -1071,12 +1071,6 @@ if (!$homeAuthenticated):
             object-fit: contain;
             background: transparent;
             filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.35));
-            animation: wf-home-logo-float 4.6s ease-in-out infinite;
-            transform-origin: center;
-            transform: translate3d(0, 0, 0);
-            will-change: transform;
-            backface-visibility: hidden;
-            contain: paint;
         }
 
         .wf-login-only {
