@@ -2,7 +2,7 @@
 
 Se a conta ou o formulário mudar enquanto a página estiver aberta, o servidor recusa a ação e volta à Home com um aviso. O F5 não repete a batida. Confira a conta e os horários antes de tentar novamente.
 
-O atalho Ponto aparece ao lado do cartão do perfil na Home. O botão alterna entre **Bater entrada** e **Bater saída** a cada gravação. Para descontar um intervalo, bata a saída ao sair e a entrada ao voltar. A página **Ver meu ponto** mostra as batidas do mês e o tempo apurado. A hora da batida é definida pelo servidor e exibida no fuso `America/Sao_Paulo`.
+O atalho Ponto aparece ao lado do perfil na Home. **Bater ponto** mostra a próxima ação. Se a última batida efetiva é uma entrada, a próxima será saída, inclusive na virada do dia. Se a última é saída ou não há batidas, será entrada. Para descontar um intervalo, bata o ponto ao sair e ao voltar. **Ver meu ponto** abre o mês e o tempo apurado. O servidor define o horário no fuso `America/Sao_Paulo`.
 
 Cada batida precisa ocorrer em um segundo diferente da anterior. Se a Home ou o calendário receberem uma segunda batida no mesmo segundo, o servidor preserva a primeira, mantém a jornada no estado anterior à tentativa e não gera XP extra.
 
@@ -12,11 +12,11 @@ O Miauby pode avisar o administrador pelo WhatsApp a cada entrada e saída de um
 
 ## Calendário
 
-O botão de entrada e saída ocupa mais espaço na Home e usa a largura do cartão no celular. O atalho para abrir o calendário fica separado do botão de registrar a batida.
+**Bater ponto** fica ao lado de **Esqueci** ou, para o mestre, de **Solicitações**. Ambos os botões permanecem juntos no celular.
 
 Na Home, o resumo mostra até quatro batidas de hoje e os totais de períodos encerrados e feriados remunerados no dia e na semana até hoje. Os horários e totais ficam em destaque. Quando o cartão fica estreito, os totais passam juntos para baixo das batidas. Clique no resumo para abrir o detalhe de hoje. Os horários usam as mesmas cores do calendário. O asterisco identifica ajuste administrativo. O horário em aberto só entra na soma após a saída.
 
-Em **Ver meu ponto**, use as setas para mudar de mês, clique no nome do mês para escolher outro do mesmo ano ou use **Hoje** para voltar ao mês atual. A seleção preserva a pessoa consultada. Bater entrada ou saída registra a data e a hora atuais do servidor, mostra o horário registrado e mantém o mês em consulta. A página `/?ponto=1` aceita `mes=AAAA-MM` e reserva `usuario` ao login mestre.
+Em **Ver meu ponto**, use as setas para mudar de mês, clique no nome do mês para escolher o mês e o ano ou use **Hoje** para voltar ao mês atual. A seleção preserva a pessoa consultada. Bater ponto registra a data e a hora atuais do servidor e mantém o mês em consulta. A página `/?ponto=1` aceita `mes=AAAA-MM` e reserva `usuario` ao login mestre.
 
 No computador, cada dia mostra o total e até quatro horários. A marca verde indica entrada e a laranja indica saída. Um asterisco identifica correções. Em telas pequenas, a grade prioriza os totais. Clique no dia para ver a quantidade e todas as batidas com segundos. Cada correção traz a indicação **Corrigido pelo administrador**.
 
@@ -43,6 +43,12 @@ O core enfileira a recompensa na mesma transação da batida em `core_ponto_xp_o
 ## Esqueci
 
 Na Home ou no calendário, abra **Esqueci**, escolha data, hora e **Entrada** ou **Saída** e envie o pedido. Ao abrir pelo detalhe de um dia, a data já vem preenchida. É possível editar ou excluir o próprio pedido enquanto ele aguarda aprovação. A exclusão pede confirmação e mantém o histórico do cancelamento. O colaborador vê também as cinco decisões mais recentes.
+
+O seletor oferece **Hoje**, **Ontem**, setas de mês e navegação por teclado com as setas, Page Up e Page Down. Ele usa a data da farmácia, destaca fins de semana e desabilita dias futuros.
+
+Ao informar a hora, o sistema consulta a última batida efetiva anterior ao minuto escolhido. A sugestão considera os ajustes do administrador e jornadas que atravessam a meia-noite. Se existir uma batida posterior, avisa que ela precisará de revisão. Se houver outra pendência no intervalo, pede a escolha do tipo. Uma seleção manual ou já salva prevalece. Com a sugestão indisponível ainda é possível selecionar o tipo e enviar para validação.
+
+A consulta `POST /?ponto_sugestao=1` exige conta ativa e o CSRF da Home em `X-WF-Home-Session`. Aceita `ponto_dia`, `ponto_hora` e, na edição, `ponto_pedido` para desconsiderar o próprio pedido. Não aceita identidade de destino. Usa transação somente leitura e resposta sem cache. A gravação revalida o horário sob bloqueio da conta. Respostas antigas não substituem a seleção atual.
 
 O mestre `adm` abre **Solicitações** na Home ou no Ponto. A fila inclui os pedidos pendentes da equipe ativa em todos os meses. Ele pode recusar ou aprovar o horário solicitado. Se uma entrada esquecida transformar a batida seguinte em saída, por exemplo, o sistema mostra a prévia e aguarda **Confirmar aprovação**. Fechar a prévia deixa o pedido pendente. Uma saída sem entrada compatível fica pendente até a sequência ser regularizada.
 

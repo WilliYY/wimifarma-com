@@ -762,7 +762,12 @@ if (!isset($_SESSION['wf_home_csrf']) || !is_string($_SESSION['wf_home_csrf'])) 
     $_SESSION['wf_home_csrf'] = bin2hex(random_bytes(16));
 }
 
-// Fetches for the shared list must not consume form feedback or count as Home visits.
+// These requests must not consume form feedback or count as Home visits.
+if (($_GET['ponto_sugestao'] ?? null) === '1') {
+    require_once __DIR__ . '/home-ponto-controller.php';
+    wf_home_ponto_hint();
+}
+
 if (($_GET['tarefas_rapidas'] ?? null) === '1') {
     require_once __DIR__ . '/home-tasks-controller.php';
     wf_home_tasks_dispatch();
@@ -2453,8 +2458,8 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Wimifarma</title>
     <?php if ($homePonto !== null): ?>
-        <link rel="stylesheet" href="/ponto.css?v=12">
-        <script src="/ponto.js?v=11" type="module"></script>
+        <link rel="stylesheet" href="/ponto.css?v=13">
+        <script src="/ponto.js?v=12" type="module"></script>
     <?php endif; ?>
     <?php if ($homeShowTasks): ?>
         <link rel="stylesheet" href="/assets/home-tasks.css?v=2">
@@ -3119,7 +3124,36 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
         .wf-user-xp-stats { font-variant-numeric: tabular-nums; }
         .wf-user-xp-stats b { color: #fff; }
         .wf-user-xp-avatar img[hidden] { display: none; }
-        @media (prefers-reduced-motion: reduce) { .wf-user-xp-fill { animation: none; } }
+        .wf-user-xp-card.is-level-up {
+            border-color: #ffe48b;
+            box-shadow: 0 0 0 3px #facc1538, 0 18px 34px #0f172e2e;
+        }
+        .wf-xp-level-up {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            margin: 0 0 9px;
+            padding: 8px 10px;
+            border: 1px solid #ffe48b80;
+            border-radius: 9px;
+            background: #facc151c;
+            color: #fff1ad;
+            font-size: .82rem;
+            font-weight: 750;
+            line-height: 1.25;
+            animation: wf-xp-level-arrive .4s ease-out both;
+        }
+        .wf-xp-level-up[hidden] { display: none; }
+        .wf-xp-level-star { flex: 0 0 auto; font-size: 1.6rem; line-height: 1; color: #ffd54d; text-shadow: 0 2px 0 #8b5b0a; }
+        @keyframes wf-xp-level-arrive {
+            from { opacity: 0; transform: translateY(5px) scale(.97); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .wf-user-xp-fill, .wf-xp-level-up { animation: none; }
+            .wf-user-xp-card { transition: none; }
+            .wf-user-xp-card:is(:hover, :focus-visible) { transform: none; }
+        }
 
         .wf-main {
             position: relative;
@@ -4114,8 +4148,10 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
 
         function initXpProfileCard() {
             var holder = document.querySelector('[data-wf-xp-profile]');
+            var observationKey = 'wf-home-xp-observation-v1';
 
             if (!holder || !window.fetch) {
+                try { window.sessionStorage.removeItem(observationKey); } catch (error) {}
                 return;
             }
 
@@ -4154,9 +4190,34 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
 
             var fallback = holder.innerHTML;
             var lastProfile = '';
+            var lastObserved = null;
+            var celebrationTimer = null;
+            try {
+                lastObserved = JSON.parse(window.sessionStorage.getItem(observationKey) || 'null');
+            } catch (error) {}
+
+            function observeLevel(payload, level) {
+                var observation = {
+                    user: currentHomeUser,
+                    userId: Number(payload.user.id),
+                    profileId: Number(payload.xp.id),
+                    level: level
+                };
+                var sameProfile = lastObserved && lastObserved.user === observation.user
+                    && lastObserved.userId === observation.userId && lastObserved.profileId === observation.profileId;
+                var advanced = Boolean(sameProfile && Number.isInteger(lastObserved.level)
+                    && level > lastObserved.level && observation.userId > 0 && observation.profileId > 0);
+                lastObserved = observation;
+                try { window.sessionStorage.setItem(observationKey, JSON.stringify(observation)); } catch (error) {}
+                return advanced;
+            }
+
             function hide() {
                 if (lastProfile) holder.innerHTML = fallback;
                 lastProfile = '';
+                window.clearTimeout(celebrationTimer);
+                lastObserved = null;
+                try { window.sessionStorage.removeItem(observationKey); } catch (error) {}
                 if (access) {
                     access.classList.remove('has-xp-profile');
                 }
@@ -4184,7 +4245,13 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
                 var toNext = Math.max(0, Number(progress.required_xp) - Number(progress.progress_xp));
                 var name = String(xp.name || (xp.is_admin ? 'ADM' : 'Funcionário'));
                 var rank = '#' + formatNumber(xp.rank || 0);
-                var level = Number(progress.level) || 1;
+                var level = Number(progress.level);
+                if (!Number.isInteger(level) || level < 1 || level > 10000) {
+                    hide();
+                    return;
+                }
+                var advanced = observeLevel(payload, level);
+                window.clearTimeout(celebrationTimer);
                 var goal = progress.is_max ? 'Nível máximo' : 'Faltam ' + formatNumber(toNext) + ' XP para o nível ' + (level + 1);
                 var photo = /^\/xp\/uploads\/(funcionarios|adm)\/[a-zA-Z0-9._-]+\.(jpg|jpeg|png|webp)$/.test(String(xp.photo_url || ''))
                     ? String(xp.photo_url) : '';
@@ -4195,12 +4262,21 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
                 link.innerHTML =
                     '<div class="wf-user-xp-avatar">' + avatar + '</div>' +
                     '<div class="wf-user-xp-main">' +
+                        '<span class="wf-xp-level-up" role="status"' + (advanced ? '' : ' hidden') + '><span class="wf-xp-level-star" aria-hidden="true">★</span><span>Você avançou!<br>Nível ' + level + ' alcançado</span></span>' +
                         '<div class="wf-user-xp-top"><strong>' + escapeHtml(name) + '</strong><span class="wf-user-xp-rank">' + rank + '</span></div>' +
                         '<div class="wf-user-xp-level"><b>Nível ' + level + '</b><span>' + percent.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%</span></div>' +
                         '<div class="wf-user-xp-bar" aria-hidden="true"><i class="wf-user-xp-fill" style="width:' + percent.toFixed(2) + '%"></i></div>' +
                         '<span class="wf-user-xp-next">' + goal + '</span>' +
                         '<div class="wf-user-xp-stats"><span>Mês <b>' + formatNumber(xp.month_xp) + '</b></span><span>Total <b>' + formatNumber(xp.total_xp) + ' XP</b></span><span class="wf-user-xp-link">Ver XP ↗</span></div>' +
                     '</div>';
+                link.classList.toggle('is-level-up', advanced);
+                if (advanced) {
+                    celebrationTimer = window.setTimeout(function () {
+                        link.classList.remove('is-level-up');
+                        var message = link.querySelector('.wf-xp-level-up');
+                        if (message) message.hidden = true;
+                    }, 7000);
+                }
                 var image = link.querySelector('img');
                 if (image) image.addEventListener('error', function () { image.hidden = true; }, {once: true});
                 if (access) {

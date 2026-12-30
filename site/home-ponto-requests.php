@@ -38,6 +38,65 @@ function wf_ponto_request_pending(PDO $db, int $owner, int $id, int $revision): 
     return $query->fetch(PDO::FETCH_ASSOC) ?: null;
 }
 
+// A hint uses only confirmed punches. Pending proposals never become worked time.
+function wf_ponto_request_hint(PDO $db, int $userId, DateTimeImmutable $at, ?int $ignoreId = null): array
+{
+    $result = ['kind' => null, 'reason' => 'unavailable', 'previous' => null, 'next' => null];
+    if ($userId < 1 || ($ignoreId !== null && $ignoreId < 1) || $at->format('s.u') !== '00.000000') return $result;
+    // One statement gives a consistent view of the neighbours, days off and requests.
+    $query = $db->prepare("WITH args AS (
+            SELECT CAST(? AS bigint) AS user_id, CAST(? AS timestamptz) AS at, CAST(? AS bigint) AS ignore_id
+        ), context AS (
+            SELECT a.*, p.punched_at AS previous_at, p.is_open AS previous_open, n.punched_at AS next_at
+            FROM args a
+            JOIN core_users u ON u.id = a.user_id AND u.active AND lower(trim(COALESCE(u.role, ''))) <> 'farmacia'
+            LEFT JOIN LATERAL (
+                SELECT punched_at, is_open FROM core_ponto_effective_punches
+                WHERE user_id = a.user_id AND punched_at < a.at ORDER BY punched_at DESC, id DESC LIMIT 1
+            ) p ON true
+            LEFT JOIN LATERAL (
+                SELECT punched_at FROM core_ponto_effective_punches
+                WHERE user_id = a.user_id AND punched_at >= a.at ORDER BY punched_at, id LIMIT 1
+            ) n ON true
+        )
+        SELECT c.previous_open, c.at > clock_timestamp() AS future,
+            to_char(c.previous_at AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI:SS') AS previous,
+            to_char(c.next_at AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI:SS') AS next,
+            EXISTS (SELECT 1 FROM core_ponto_effective_punches p
+                WHERE p.user_id = c.user_id AND p.punched_at >= c.at AND p.punched_at < c.at + interval '1 minute')
+            OR EXISTS (SELECT 1 FROM core_ponto_requests r
+                WHERE r.user_id = c.user_id AND r.state = 'pending' AND r.id <> c.ignore_id
+                    AND r.requested_at >= c.at AND r.requested_at < c.at + interval '1 minute') AS duplicate,
+            EXISTS (SELECT 1 FROM (
+                SELECT DISTINCT ON (day) day, day_off FROM core_ponto_days_off
+                WHERE user_id = c.user_id ORDER BY day, id DESC
+            ) d WHERE d.day_off
+                AND (d.day = (c.at AT TIME ZONE 'America/Sao_Paulo')::date
+                    OR (COALESCE(c.previous_open, false)
+                        AND c.previous_at < ((d.day + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
+                        AND c.at >= (d.day::timestamp AT TIME ZONE 'America/Sao_Paulo'))
+                    OR (NOT COALESCE(c.previous_open, false) AND c.next_at IS NOT NULL
+                        AND c.at < ((d.day + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
+                        AND c.next_at >= (d.day::timestamp AT TIME ZONE 'America/Sao_Paulo')))) AS off,
+            EXISTS (SELECT 1 FROM core_ponto_requests r
+                WHERE r.user_id = c.user_id AND r.state = 'pending' AND r.id <> c.ignore_id
+                    AND (c.previous_at IS NULL OR r.requested_at > c.previous_at)
+                    AND (c.next_at IS NULL OR r.requested_at < c.next_at)) AS pending
+        FROM context c");
+    $query->execute([$userId, $at->format(DateTimeInterface::ATOM), $ignoreId ?? 0]);
+    $row = $query->fetch(PDO::FETCH_ASSOC);
+    if (!$row) return $result;
+    $truth = static fn(mixed $value): bool => in_array($value, [true, 1, '1', 't'], true);
+    $result['previous'] = $row['previous'];
+    $result['next'] = $row['next'];
+    foreach (['future', 'off', 'duplicate'] as $reason) {
+        if ($truth($row[$reason])) return array_replace($result, ['reason' => $reason]);
+    }
+    $result['kind'] = $truth($row['previous_open']) ? 'saida' : 'entrada';
+    $result['reason'] = $truth($row['pending']) ? 'pending' : ($row['next'] !== null ? 'review' : 'ok');
+    return $result;
+}
+
 // An employee changes only the pending proposal. Punches and XP are untouched here.
 function wf_ponto_write_request(PDO $db, int $owner, ?int $id, ?int $revision, ?DateTimeImmutable $at, ?string $kind): bool
 {
@@ -58,17 +117,9 @@ function wf_ponto_write_request(PDO $db, int $owner, ?int $id, ?int $revision, ?
                 updated_at = clock_timestamp() WHERE id = ?");
             $query->execute([$id]);
         } else {
+            $hint = wf_ponto_request_hint($db, $owner, $at, $id);
+            if (!in_array($hint['reason'], ['ok', 'review', 'pending'], true)) return false;
             $instant = $at->format(DateTimeInterface::ATOM);
-            $day = $at->setTimezone(new DateTimeZone('America/Sao_Paulo'))->format('Y-m-d');
-            $check = $db->prepare("SELECT 1 WHERE CAST(? AS timestamptz) <= clock_timestamp()
-                AND NOT COALESCE((SELECT day_off FROM core_ponto_days_off
-                    WHERE user_id = ? AND day = ? ORDER BY id DESC LIMIT 1), false)
-                AND NOT EXISTS (SELECT 1 FROM core_ponto_requests WHERE user_id = ? AND requested_at = ?
-                    AND state = 'pending' AND id <> ?)
-                AND NOT EXISTS (SELECT 1 FROM core_ponto_effective_punches
-                    WHERE user_id = ? AND punched_at >= ? AND punched_at < CAST(? AS timestamptz) + interval '1 minute')");
-            $check->execute([$instant, $owner, $day, $owner, $instant, $id ?? 0, $owner, $instant, $instant]);
-            if (!$check->fetchColumn()) return false;
             if ($id === null) {
                 $query = $db->prepare('INSERT INTO core_ponto_requests (user_id, requested_at, kind) VALUES (?, ?, ?)');
                 $query->execute([$owner, $instant, $kind]);

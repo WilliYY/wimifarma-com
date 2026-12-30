@@ -46,6 +46,8 @@ Para tarefas de arquitetura, banco, APIs, autenticacao, permissoes, seguranca, d
 
 ## Contexto atual
 
+- Em **Bater ponto**, mostre a próxima entrada ou saída conforme o estado oficial. Em **Esqueci**, `POST /?ponto_sugestao=1` usa sessão e CSRF da Home e lê apenas o histórico do titular. A sugestão cronológica não registra batidas, não substitui uma escolha explícita e nunca considera uma pendência como hora trabalhada. Revalide o horário ao salvar e a sequência ao aprovar. A faixa de subida de nível na Home depende do avanço no mesmo login, usuário core e perfil XP na aba.
+
 - No [Ponto](docs/40-ponto.md), **Esqueci** cria solicitações em `core_ponto_requests`. Aplique `ops/postgres/ponto.sql` antes do PHP. O titular só altera ou cancela pedidos próprios e pendentes. Somente o mestre exato `adm` decide. Na aprovação, bloqueie as contas e confira titular, ID, revisão e estado do pedido. Use o horário e o tipo salvos, preservando a prévia de reclassificação. A decisão, a inclusão manual e a fila de XP devem ser gravadas juntas. Nunca considere uma solicitação pendente como batida.
 
 - As [tarefas rápidas da Home](docs/41-tarefas-home.md) são uma lista compartilhada apenas pelo mestre e pelo colaborador designado, com identidade ativa conferida por ID e login. Preserve os cartões e permissões do módulo Tarefa separado. Aplique `ops/postgres/home-tasks.sql` no core antes do PHP. Apenas a criação pelo mestre enfileira +200 XP para o colaborador. Use `source='home_task'` e o ID da tarefa, sem movimentar vendas. Edição exige revisão atual e conclusão preserva o histórico. Não copie o texto para o XP ou a auditoria.

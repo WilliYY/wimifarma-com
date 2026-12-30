@@ -23,6 +23,7 @@ function wf_ponto_icon(string $icon): void
 {
     static $paths = [
         'clock' => 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6l4 2',
+        'history' => 'M3 11a9 9 0 1 1 2.2 7M3 5v6h6M12 7v5l3 2',
         'home' => 'M20 12H4m7-7-7 7 7 7',
         'calendar' => 'M6 5h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V8q0-3 3-3ZM8 3v4m8-4v4M3 10h18M8 15h3v2H8z',
         'left' => 'm15 6-6 6 6 6',
@@ -37,7 +38,7 @@ function wf_ponto_icon(string $icon): void
     ?><svg class="ponto-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="<?php echo $paths[$icon]; ?>"/></svg><?php
 }
 
-function wf_ponto_view_clock(?array $status, string $csrf, string $return, ?string $month = null): void
+function wf_ponto_view_clock(?array $status, string $csrf, string $return, ?string $month = null, ?array $requests = null): void
 {
     if ($status === null) {
         ?><p class="wf-ponto-note">Ponto indisponível no momento. Tente novamente em instantes.</p><?php
@@ -45,12 +46,13 @@ function wf_ponto_view_clock(?array $status, string $csrf, string $return, ?stri
     }
     $open = (bool) $status['is_open'];
     $at = $status['at'];
+    $overnight = $open && $at && $requests && $at->format('Y-m-d') < $requests['today'];
     ?>
     <p class="wf-ponto-state <?php echo $open ? 'is-open' : ''; ?>">
         <span class="wf-ponto-dot" aria-hidden="true"></span>
-        <strong><?php echo $open ? 'Em jornada' : 'Fora da jornada'; ?></strong>
+        <strong><?php echo $overnight ? 'Jornada do dia anterior em aberto' : ($open ? 'Em jornada' : 'Fora da jornada'); ?></strong>
         <?php if ($at instanceof DateTimeImmutable): ?>
-            <span>desde <time datetime="<?php echo wf_home_e($at->format(DateTimeInterface::ATOM)); ?>"><?php echo wf_home_e($at->format('d/m/Y \à\s H:i:s')); ?></time></span>
+            <span><?php echo $open ? 'Entrada' : 'Saída'; ?> · <time datetime="<?php echo wf_home_e($at->format(DateTimeInterface::ATOM)); ?>"><?php echo wf_home_e($at->format('d/m \à\s H:i:s')); ?></time></span>
         <?php else: ?>
             <span>Nenhuma batida registrada</span>
         <?php endif; ?>
@@ -61,7 +63,11 @@ function wf_ponto_view_clock(?array $status, string $csrf, string $return, ?stri
         <input type="hidden" name="ponto_expected_id" value="<?php echo wf_home_e((string) $status['id']); ?>">
         <input type="hidden" name="ponto_return" value="<?php echo wf_home_e($return); ?>">
         <?php if ($month !== null): ?><input type="hidden" name="mes" value="<?php echo wf_home_e($month); ?>"><?php endif; ?>
-        <button class="wf-ponto-button" type="submit"><?php if ($month !== null) wf_ponto_icon($open ? 'out' : 'in'); ?><?php echo $open ? 'Bater saída' : 'Bater entrada'; ?></button>
+        <button class="wf-ponto-button" type="submit">
+            <?php wf_ponto_icon($open ? 'out' : 'in'); ?>
+            <span>Bater ponto<small><?php echo $open ? 'Saída' : 'Entrada'; ?></small></span>
+        </button>
+        <?php if ($requests !== null) wf_ponto_requests_button($requests); ?>
     </form>
     <?php
 }
@@ -82,7 +88,7 @@ function wf_ponto_requests_button(array $requests): void
     $pending = count(array_filter($requests['items'], static fn(array $item): bool => $item['state'] === 'pending'));
     ?>
     <button type="button" class="ponto-requests-button" data-open-requests aria-haspopup="dialog" aria-controls="ponto-requests">
-        <?php wf_ponto_icon($requests['master'] ? 'clock' : 'edit'); ?>
+        <?php wf_ponto_icon($requests['master'] ? 'clock' : 'history'); ?>
         <?php echo $requests['master'] ? 'Solicitações' : 'Esqueci'; ?>
         <?php if ($pending): ?><span><?php echo $pending; ?> <span class="wf-visually-hidden"><?php echo $pending === 1 ? 'pendente' : 'pendentes'; ?></span></span><?php endif; ?>
     </button>
@@ -98,6 +104,28 @@ function wf_ponto_request_fields(string $csrf, string $return, string $month): v
     <?php
 }
 
+function wf_ponto_date_picker(): void
+{
+    ?>
+    <dialog class="ponto-dialog" id="ponto-date" aria-label="Selecionar data">
+        <header>
+            <button class="ponto-icon" type="button" data-month-step="-1" aria-label="Mês anterior"><?php wf_ponto_icon('left'); ?></button>
+            <strong data-date-month aria-live="polite"></strong>
+            <button class="ponto-icon" type="button" data-month-step="1" aria-label="Próximo mês"><?php wf_ponto_icon('right'); ?></button>
+        </header>
+        <div class="ponto-weekdays" aria-hidden="true">
+            <?php foreach (['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'] as $day): ?><span><?php echo $day; ?></span><?php endforeach; ?>
+        </div>
+        <div data-date-grid role="group" aria-label="Dias do mês"></div>
+        <footer>
+            <button type="button" class="ponto-text-button" data-yesterday>Ontem</button>
+            <button type="button" class="ponto-text-button" data-today>Hoje</button>
+            <button type="button" class="ponto-text-button" data-close>Cancelar</button>
+        </footer>
+    </dialog>
+    <?php
+}
+
 function wf_ponto_requests_dialog(array $requests, string $csrf, string $return, string $month): void
 {
     $master = $requests['master'];
@@ -109,12 +137,13 @@ function wf_ponto_requests_dialog(array $requests, string $csrf, string $return,
     }
     ?>
     <dialog class="ponto-dialog" id="ponto-requests" aria-labelledby="ponto-requests-title">
-        <header>
+        <header class="ponto-request-head">
+            <?php wf_ponto_icon('history'); ?>
             <div>
                 <span><?php echo $master ? 'Equipe' : 'Meu ponto'; ?></span>
                 <h2 id="ponto-requests-title"><?php echo $master ? 'Solicitações de ponto' : 'Esqueci de bater o ponto'; ?></h2>
             </div>
-            <button type="button" class="ponto-text-button" data-close>Fechar</button>
+            <button type="button" class="ponto-text-button" data-close aria-label="Fechar"><?php wf_ponto_icon('remove'); ?></button>
         </header>
         <?php if (!$master): ?>
             <form method="post" action="/" data-request-form>
@@ -123,19 +152,27 @@ function wf_ponto_requests_dialog(array $requests, string $csrf, string $return,
                 <input type="hidden" name="ponto_pedido" disabled>
                 <input type="hidden" name="ponto_revisao" disabled>
                 <div class="ponto-request-fields">
-                    <label>Data<input type="date" name="ponto_dia" required max="<?php echo $today; ?>" value="<?php echo $today; ?>"></label>
-                    <label>Hora<input type="time" name="ponto_hora" required step="60"></label>
+                    <div>
+                        <label for="ponto-dia" id="ponto-data-label">Data</label>
+                        <input id="ponto-dia" type="date" name="ponto_dia" required max="<?php echo $today; ?>" value="<?php echo $today; ?>">
+                        <button type="button" id="ponto-data-botao" data-select-date hidden aria-haspopup="dialog" aria-controls="ponto-date" aria-labelledby="ponto-data-label ponto-data-valor">
+                            <?php wf_ponto_icon('calendar'); ?><span id="ponto-data-valor"></span><?php wf_ponto_icon('right'); ?>
+                        </button>
+                    </div>
+                    <label>Hora<input type="time" name="ponto_hora" required step="60" aria-describedby="ponto-suggestion"></label>
                 </div>
                 <div class="ponto-request-kind" role="radiogroup" aria-label="Tipo de batida">
-                    <label><input type="radio" name="ponto_tipo" value="entrada" required><?php wf_ponto_icon('in'); ?> Entrada</label>
-                    <label><input type="radio" name="ponto_tipo" value="saida" required><?php wf_ponto_icon('out'); ?> Saída</label>
+                    <label><input type="radio" name="ponto_tipo" value="entrada" required><?php wf_ponto_icon('in'); ?> Entrada<?php wf_ponto_icon('check'); ?></label>
+                    <label><input type="radio" name="ponto_tipo" value="saida" required><?php wf_ponto_icon('out'); ?> Saída<?php wf_ponto_icon('check'); ?></label>
                 </div>
-                <p>A batida só entra no ponto após aprovação do administrador.</p>
+                <p id="ponto-suggestion" role="status" aria-live="polite">Informe a hora para sugerir entrada ou saída.</p>
                 <div class="ponto-request-actions">
                     <button type="button" class="ponto-text-button" data-cancel-edit hidden>Cancelar edição</button>
                     <button class="wf-ponto-button" type="submit">Enviar solicitação</button>
                 </div>
+                <p class="ponto-approval-note">Só conta nas horas após aprovação do administrador.</p>
             </form>
+            <?php wf_ponto_date_picker(); ?>
         <?php endif; ?>
         <?php if ($master || $pending): ?>
             <h3>Aguardando aprovação · <?php echo count($pending); ?></h3>
@@ -151,7 +188,7 @@ function wf_ponto_requests_dialog(array $requests, string $csrf, string $return,
                 <div class="ponto-request-row" data-request-id="<?php echo (int) $item['id']; ?>">
                     <div>
                         <?php if ($master): ?><strong><?php echo wf_home_e($item['label']); ?></strong><?php endif; ?>
-                        <span><?php echo wf_home_e($summary); ?></span>
+                        <span class="ponto-request-stamp"><?php wf_ponto_icon($item['kind'] === 'entrada' ? 'in' : 'out'); ?><b><?php echo $kind . ' ' . wf_home_e($item['time']); ?></b> · <?php echo $date; ?></span>
                     </div>
                     <?php if ($item['state'] === 'pending'): ?>
                         <form method="post" action="/" class="ponto-request-actions">
@@ -183,11 +220,10 @@ function wf_ponto_render_shortcut(?array $status, string $csrf, ?array $feedback
     <section class="wf-ponto-shortcut" id="ponto" aria-labelledby="wf-ponto-shortcut-title">
         <div class="wf-ponto-shortcut-heading">
             <h2 id="wf-ponto-shortcut-title"><?php wf_ponto_icon('clock'); ?> Meu ponto</h2>
-            <a class="wf-ponto-link" href="/?ponto=1">Ver meu ponto <span aria-hidden="true">→</span></a>
-            <?php if (isset($status['requests'])) wf_ponto_requests_button($status['requests']); ?>
+            <a class="wf-ponto-link" href="/?ponto=1">Ver meu ponto <?php wf_ponto_icon('right'); ?></a>
         </div>
         <?php wf_ponto_view_feedback($feedback); ?>
-        <?php wf_ponto_view_clock($status, $csrf, 'home'); ?>
+        <?php wf_ponto_view_clock($status, $csrf, 'home', null, $status['requests'] ?? null); ?>
         <?php if (isset($status['at'])): ?>
             <span class="wf-ponto-source"><?php echo wf_home_e(wf_ponto_origin_label($status)); ?></span>
         <?php endif; ?>
@@ -203,7 +239,7 @@ function wf_ponto_render_shortcut(?array $status, string $csrf, ?array $feedback
                         <?php if (count($marks) > 4): ?><span>+<?php echo count($marks) - 4; ?></span><?php endif; ?>
                         <?php foreach (array_slice($marks, -4) as $mark): ?>
                             <span class="<?php echo $mark['type'] === 'entrada' ? 'is-in' : 'is-out'; ?>">
-                                <?php echo $mark['type'] === 'entrada' ? '↗' : '↘'; ?>
+                                <?php wf_ponto_icon($mark['type'] === 'entrada' ? 'in' : 'out'); ?>
                                 <span class="wf-visually-hidden"><?php echo $mark['type'] === 'entrada' ? 'Entrada' : 'Saída'; ?></span>
                                 <?php echo $mark['at']->format('H:i') . ($mark['adjusted'] ? '*' : ''); ?>
                             </span>
@@ -336,7 +372,7 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
         <p class="ponto-note-text" data-note hidden></p>
         <div data-marks></div>
         <?php if ($canRequest): ?>
-            <button type="button" class="ponto-requests-button" data-open-requests aria-haspopup="dialog" aria-controls="ponto-requests"><?php wf_ponto_icon('edit'); ?> Esqueci</button>
+            <button type="button" class="ponto-requests-button" data-open-requests aria-haspopup="dialog" aria-controls="ponto-requests"><?php wf_ponto_icon('history'); ?> Esqueci</button>
         <?php endif; ?>
         <?php if ($own): ?>
             <details class="ponto-notes">
@@ -473,8 +509,8 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Ponto · Wimifarma</title>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
-    <link rel="stylesheet" href="/ponto.css?v=12">
-    <script src="/ponto.js?v=11" type="module"></script>
+    <link rel="stylesheet" href="/ponto.css?v=13">
+    <script src="/ponto.js?v=12" type="module"></script>
 </head>
 <body class="wf-ponto-page" data-today="<?php echo $today->format('Y-m-d'); ?>">
     <header class="ponto-top">
@@ -495,7 +531,7 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
                 </form>
             <?php endif; ?>
             <?php if ($viewingOwn): ?>
-                <div class="ponto-clock"><?php wf_ponto_view_clock($status, $csrf, 'ponto', $yearMonth); ?></div>
+                <div class="ponto-clock"><?php wf_ponto_view_clock($status, $csrf, 'ponto', $yearMonth, $month['requests'] ?? null); ?></div>
             <?php endif; ?>
         </div>
     </header>
@@ -512,7 +548,11 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
                 <a class="ponto-icon" aria-label="Mês anterior" href="<?php echo wf_home_e(wf_ponto_url($reference->modify('-1 month'), $targetId)); ?>"><?php wf_ponto_icon('left'); ?></a>
                 <h2><button type="button" class="ponto-month-picker" popovertarget="ponto-months" aria-label="Selecionar mês"><?php echo $monthNames[(int) $reference->format('n')] . ' <span>' . $reference->format('Y') . '</span>'; ?></button></h2>
                 <div id="ponto-months" popover>
-                    <strong><?php echo $reference->format('Y'); ?></strong>
+                    <header>
+                        <button class="ponto-icon" type="button" aria-label="Ano anterior" data-year-step="-1"><?php wf_ponto_icon('left'); ?></button>
+                        <strong data-year aria-live="polite"><?php echo $reference->format('Y'); ?></strong>
+                        <button class="ponto-icon" type="button" aria-label="Próximo ano" data-year-step="1"><?php wf_ponto_icon('right'); ?></button>
+                    </header>
                     <div>
                         <?php foreach ($monthNames as $number => $name): ?>
                             <?php $choice = $reference->setDate((int) $reference->format('Y'), $number, 1); ?>
@@ -523,7 +563,7 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
                 <a class="ponto-icon" aria-label="Próximo mês" href="<?php echo wf_home_e(wf_ponto_url($reference->modify('+1 month'), $targetId)); ?>"><?php wf_ponto_icon('right'); ?></a>
                 <a class="ponto-today-link" href="<?php echo wf_home_e(wf_ponto_url(null, $targetId)); ?>"><?php wf_ponto_icon('calendar'); ?>Hoje</a>
             </nav>
-            <?php if (isset($month['requests'])) wf_ponto_requests_button($month['requests']); ?>
+            <?php if (!$viewingOwn && isset($month['requests'])) wf_ponto_requests_button($month['requests']); ?>
             <?php if ($month !== null): ?>
                 <div class="ponto-month-total"><span>Total do mês</span><strong><?php echo wf_ponto_view_duration($month['month_seconds']); ?></strong></div>
             <?php endif; ?>

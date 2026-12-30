@@ -31,6 +31,56 @@ function wf_home_ponto_month(mixed $value): ?DateTimeImmutable
     return wf_home_ponto_adjustment_date($value . '-01T00:00');
 }
 
+function wf_home_ponto_request_time(array $data): ?DateTimeImmutable
+{
+    $day = $data['ponto_dia'] ?? null;
+    $time = $data['ponto_hora'] ?? null;
+    if (!is_string($day) || strlen($day) !== 10 || !is_string($time) || strlen($time) !== 5
+        || !wf_home_ponto_month(substr($day, 0, 7))) return null;
+    return wf_home_ponto_adjustment_date($day . 'T' . $time);
+}
+
+function wf_home_ponto_hint(): never
+{
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: private, no-store');
+    $fail = static function (int $code): never {
+        http_response_code($code);
+        exit('{"reason":"unavailable","kind":null}');
+    };
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        header('Allow: POST');
+        $fail(405);
+    }
+    $login = $_SESSION['wf_home_user'] ?? null;
+    $csrf = $_SESSION['wf_home_csrf'] ?? null;
+    if (empty($_SESSION['wf_home_authenticated']) || !is_string($login) || !is_string($csrf)
+        || $csrf === '' || !hash_equals($csrf, $_SERVER['HTTP_X_WF_HOME_SESSION'] ?? '')
+        || isset($_POST['ponto_usuario'])) $fail(403);
+    $at = wf_home_ponto_request_time($_POST);
+    $ignore = wf_home_ponto_id($_POST['ponto_pedido'] ?? null);
+    if (!$at || (isset($_POST['ponto_pedido']) && !$ignore)) $fail(422);
+    try {
+        $db = wf_home_core_pdo();
+        if (!$db) $fail(503);
+        $db->beginTransaction();
+        $db->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        $identity = wf_home_core_user_identity($login, $unavailable, $db);
+        if ($unavailable || !$identity || !wf_home_core_user_can_login_home($identity)
+            || $identity['username_normalized'] === 'adm') {
+            $db->rollBack();
+            $fail($unavailable ? 503 : 403);
+        }
+        $hint = wf_ponto_request_hint($db, (int) $identity['id'], $at, $ignore);
+        $db->commit();
+        exit(json_encode($hint, JSON_THROW_ON_ERROR));
+    } catch (Throwable $error) {
+        if (isset($db) && $db->inTransaction()) $db->rollBack();
+        error_log('Wimifarma Ponto: falha na sugestão (' . $error->getCode() . ').');
+        $fail(503);
+    }
+}
+
 function wf_home_ponto_own_request(PDO $db, int $userId, string $action): array
 {
     $delete = $action === 'ponto_excluir_solicitacao';
@@ -42,12 +92,9 @@ function wf_home_ponto_own_request(PDO $db, int $userId, string $action): array
     }
     $at = $kind = null;
     if (!$delete) {
-        $day = $_POST['ponto_dia'] ?? null;
-        $time = $_POST['ponto_hora'] ?? null;
+        $at = wf_home_ponto_request_time($_POST);
         $kind = $_POST['ponto_tipo'] ?? null;
-        if (!is_string($day) || strlen($day) !== 10 || !is_string($time) || strlen($time) !== 5
-            || !in_array($kind, ['entrada', 'saida'], true) || !wf_home_ponto_month(substr($day, 0, 7))
-            || !($at = wf_home_ponto_adjustment_date($day . 'T' . $time))) {
+        if (!$at || !in_array($kind, ['entrada', 'saida'], true)) {
             return ['ok' => false, 'message' => 'Informe o dia, a hora e se foi entrada ou saída.'];
         }
     }
@@ -317,8 +364,6 @@ function wf_home_ponto_context(array $identity, string $userLabel, bool $showPag
             }
             if ($showPage) {
                 $month = wf_ponto_month($db, $selectedUserId, $reference);
-            }
-            if ($showPage) {
                 $month['requests'] = wf_ponto_requests($db, $userId);
             } else {
                 $status['requests'] = wf_ponto_requests($db, $userId);

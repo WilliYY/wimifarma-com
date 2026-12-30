@@ -24,8 +24,216 @@ for (const panel of [requests, review]) {
     window.addEventListener('pageshow', () => panel.removeAttribute('aria-busy'));
 }
 
+// O calendário trabalha com dias civis da farmácia, inclusive em aparelhos de outro fuso.
+function setupDatePicker(form) {
+    const input = form.elements.ponto_dia;
+    const picker = document.getElementById('ponto-date');
+    const trigger = form.querySelector('[data-select-date]');
+    if (!picker?.showModal) return () => {};
+    const grid = picker.querySelector('[data-date-grid]');
+    const caption = picker.querySelector('[data-date-month]');
+    const today = input.max;
+    const asDate = iso => new Date(iso + 'T12:00:00Z');
+    const isoDay = date => date.toISOString().slice(0, 10);
+    const shift = (iso, days) => {
+        const date = asDate(iso);
+        date.setUTCDate(date.getUTCDate() + days);
+        return isoDay(date);
+    };
+    const yesterday = shift(today, -1);
+    const format = opts => new Intl.DateTimeFormat('pt-BR', {...opts, timeZone: 'UTC'});
+    const month = format({month: 'long', year: 'numeric'});
+    const fullDate = format({dateStyle: 'full'});
+    const shortDate = format({dateStyle: 'short'});
+    const refresh = () => {
+        const prefix = input.value === today ? 'Hoje' : input.value === yesterday ? 'Ontem'
+            : format({weekday: 'short'}).format(asDate(input.value));
+        trigger.querySelector('span').textContent = prefix + ' · ' + shortDate.format(asDate(input.value));
+    };
+    input.hidden = true;
+    trigger.hidden = false;
+    form.querySelector('#ponto-data-label').htmlFor = trigger.id;
+    let cursor;
+    function render(day, focus = true) {
+        cursor = day > today ? today : day;
+        const first = asDate(cursor.slice(0, 7) + '-01');
+        caption.textContent = month.format(first);
+        picker.querySelector('[data-month-step="1"]').disabled = cursor.slice(0, 7) === today.slice(0, 7);
+        const start = (first.getUTCDay() + 6) % 7;
+        const fragment = document.createDocumentFragment();
+        const date = new Date(first);
+        for (; date.getUTCMonth() === first.getUTCMonth(); date.setUTCDate(date.getUTCDate() + 1)) {
+            const n = date.getUTCDate();
+            const iso = isoDay(date);
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.pick = iso;
+            button.disabled = iso > today;
+            button.tabIndex = iso === cursor ? 0 : -1;
+            button.setAttribute('aria-label', fullDate.format(date));
+            button.setAttribute('aria-pressed', String(iso === input.value));
+            if (iso === today) button.setAttribute('aria-current', 'date');
+            if (n === 1) button.style.gridColumnStart = String(start + 1);
+            if ([0, 6].includes(date.getUTCDay())) button.className = 'is-weekend';
+            button.textContent = n;
+            fragment.append(button);
+        }
+        grid.replaceChildren(fragment);
+        if (focus) grid.querySelector('[tabindex="0"]').focus();
+    }
+    function stepMonth(step, focus) {
+        const date = asDate(cursor);
+        const number = date.getUTCDate();
+        date.setUTCMonth(date.getUTCMonth() + step + 1, 0);
+        date.setUTCDate(Math.min(number, date.getUTCDate()));
+        if (date.getUTCFullYear() >= 1000) render(isoDay(date), focus);
+    }
+    function choose(iso) {
+        input.value = iso;
+        refresh();
+        picker.close();
+        input.dispatchEvent(new Event('change', {bubbles: true}));
+    }
+    trigger.addEventListener('click', () => {
+        picker.showModal();
+        render(input.value);
+    });
+    picker.querySelector('[data-close]').addEventListener('click', () => picker.close());
+    picker.querySelector('[data-today]').addEventListener('click', () => choose(today));
+    picker.querySelector('[data-yesterday]').addEventListener('click', () => choose(yesterday));
+    for (const button of picker.querySelectorAll('[data-month-step]')) {
+        button.addEventListener('click', () => stepMonth(Number(button.dataset.monthStep), false));
+    }
+    grid.addEventListener('click', event => {
+        if (event.target.dataset.pick) choose(event.target.dataset.pick);
+    });
+    grid.addEventListener('keydown', event => {
+        const offsets = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7};
+        if (event.key in offsets) render(shift(cursor, offsets[event.key]));
+        else if (event.key === 'PageUp' || event.key === 'PageDown') stepMonth(event.key === 'PageUp' ? -1 : 1, true);
+        else return;
+        event.preventDefault();
+    });
+    return refresh;
+}
+
+const months = document.getElementById('ponto-months');
+if (months) {
+    const yearLabel = months.querySelector('[data-year]');
+    const current = new URL(months.querySelector('[aria-current]').href).searchParams.get('mes');
+    const setYear = year => {
+        yearLabel.textContent = year;
+        for (const button of months.querySelectorAll('[data-year-step]')) {
+            const target = year + Number(button.dataset.yearStep);
+            button.disabled = target < 1000 || target > 9999;
+        }
+        for (const link of months.querySelectorAll('a')) {
+            const url = new URL(link.href);
+            const value = year + url.searchParams.get('mes').slice(4);
+            url.searchParams.set('mes', value);
+            link.href = url.href;
+            if (current === value) link.setAttribute('aria-current', 'true');
+            else link.removeAttribute('aria-current');
+        }
+    };
+    months.addEventListener('beforetoggle', () => setYear(Number(current.slice(0, 4))));
+    for (const button of months.querySelectorAll('[data-year-step]')) {
+        button.addEventListener('click', () => setYear(Number(yearLabel.textContent) + Number(button.dataset.yearStep)));
+    }
+}
+
+function setupSuggestion(form) {
+    const fields = form.elements;
+    const hint = form.querySelector('#ponto-suggestion');
+    const submit = form.querySelector('[type=submit]');
+    const refreshDate = setupDatePicker(form);
+    const empty = hint.textContent;
+    const kinds = {entrada: 'entrada', saida: 'saída'};
+    const problems = {
+        future: 'Esse horário ainda não chegou. Confira a data e a hora.',
+        duplicate: 'Já existe uma batida ou solicitação nesse minuto.',
+        off: 'Há uma folga ou feriado nesse período. Confira a data.'
+    };
+    let manual = false;
+    let version = 0;
+    let timer, pending, result;
+    function stop() {
+        version++;
+        clearTimeout(timer);
+        pending?.abort();
+    }
+    function explain() {
+        const {kind, reason, previous, next} = result;
+        const mismatch = manual && kind && fields.ponto_tipo.value !== kind;
+        hint.classList.toggle('is-warning', Boolean(problems[reason] || mismatch || ['pending', 'review'].includes(reason)));
+        submit.disabled = Boolean(problems[reason]);
+        if (problems[reason]) hint.textContent = problems[reason];
+        else if (!kinds[kind]) hint.textContent = 'Sugestão indisponível. Selecione entrada ou saída.';
+        else if (reason === 'pending') hint.textContent = 'Há outro pedido nesse intervalo. Confira o tipo da batida.';
+        else if (mismatch) hint.textContent = 'A sequência indica ' + kinds[kind] + '. Confira sua escolha.';
+        else {
+            if (!manual) fields.ponto_tipo.value = kind;
+            const before = previous ? ' após ' + (kind === 'saida' ? 'a entrada' : 'a saída') + ' de '
+                + previous.slice(8,10) + '/' + previous.slice(5,7) + ' às ' + previous.slice(11,16) : '';
+            hint.textContent = reason === 'review' && next
+                ? 'Sugestão de ' + kinds[kind] + '. A batida de ' + next.slice(8,10) + '/' + next.slice(5,7) + ' às ' + next.slice(11,16) + ' será revisada.'
+                : 'Sugestão de ' + kinds[kind] + before + '.';
+        }
+    }
+    function update() {
+        stop();
+        refreshDate();
+        result = null;
+        if (!manual) for (const radio of fields.ponto_tipo) radio.checked = false;
+        submit.disabled = false;
+        hint.classList.remove('is-warning');
+        if (!fields.ponto_dia.value || !fields.ponto_hora.value || !fields.ponto_hora.validity.valid) {
+            hint.textContent = empty;
+            return;
+        }
+        const requestVersion = version;
+        const body = new URLSearchParams({ponto_dia: fields.ponto_dia.value, ponto_hora: fields.ponto_hora.value});
+        if (!fields.ponto_pedido.disabled) body.set('ponto_pedido', fields.ponto_pedido.value);
+        hint.textContent = 'Conferindo as batidas…';
+        timer = setTimeout(async () => {
+            const controller = new AbortController();
+            pending = controller;
+            const timeout = setTimeout(() => controller.abort(), 4500);
+            let data;
+            try {
+                const response = await fetch('/?ponto_sugestao=1', {
+                    method: 'POST', body, redirect: 'error', signal: controller.signal,
+                    headers: {'X-WF-Home-Session': fields.wf_home_csrf.value}
+                });
+                if (response.ok) data = await response.json();
+            } catch {
+                // A seleção manual continua disponível sem a consulta. O POST valida tudo de novo.
+            } finally {
+                clearTimeout(timeout);
+            }
+            if (version !== requestVersion) return;
+            result = data || {reason: 'unavailable'};
+            explain();
+        }, 200);
+    }
+    fields.ponto_hora.addEventListener('input', update);
+    fields.ponto_dia.addEventListener('change', update);
+    for (const radio of fields.ponto_tipo) {
+        radio.addEventListener('click', () => {
+            manual = true;
+            if (result) explain();
+        });
+    }
+    requests.addEventListener('close', stop);
+    return editing => {
+        manual = editing;
+        update();
+    };
+}
+
 if (requests) {
     const form = requests.querySelector('[data-request-form]');
+    const resetSuggestion = form && setupSuggestion(form);
     const cancel = form?.querySelector('[data-cancel-edit]');
     const title = requests.querySelector('#ponto-requests-title');
     const defaultTitle = title.textContent;
@@ -46,6 +254,7 @@ if (requests) {
         title.textContent = editing ? 'Editar solicitação' : defaultTitle;
         cancel.hidden = !editing;
         form.querySelector('[type="submit"]').textContent = editing ? 'Salvar alterações' : 'Enviar solicitação';
+        resetSuggestion(editing);
         requests.scrollTop = 0;
         fields.ponto_hora.focus({preventScroll: true});
     }

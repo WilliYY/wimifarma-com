@@ -507,6 +507,64 @@ try {
         && !wf_ponto_approve_request($pdo, 1, 92, $id, 1, null, $preview), 'Feriado posterior impede aprovação');
     $assert(wf_ponto_reject_request($pdo, 1, 92, $id, 1) && !wf_ponto_requests($pdo, 1)['items']
         && wf_ponto_requests($pdo, 92)['items'][0]['state'] === 'rejected' && $countRequestsXP() === 2, 'Recusa sem XP');
+    $pdo->exec("INSERT INTO core_users (id, username_normalized, active, role)
+        SELECT n, 'sugestao_' || n, true, 'user' FROM generate_series(201, 205) n");
+    $hint = wf_ponto_request_hint($pdo, 201, $at('2020-07-10 08:00'));
+    $assert($hint === ['kind' => 'entrada', 'reason' => 'ok', 'previous' => null, 'next' => null], 'Primeira batida sugerida é entrada');
+    foreach ([3, 4, 99999] as $invalid) {
+        $assert(wf_ponto_request_hint($pdo, $invalid, $at('2020-07-10 08:00'))['reason'] === 'unavailable', 'Sugestão exige conta humana ativa');
+    }
+    $assert(wf_ponto_request_hint($pdo, 201, $at('tomorrow'))['reason'] === 'future', 'Sugestão identifica horário futuro');
+    $assert(wf_ponto_request_hint($pdo, 201, $at('2020-07-10 08:00:01'))['reason'] === 'unavailable', 'Sugestão exige precisão de minuto');
+
+    $nightEntry = $seed(202, true, '2020-07-10 22:00:19');
+    $seed(202, false, '2020-07-11 06:00:07');
+    $hint = wf_ponto_request_hint($pdo, 202, $at('2020-07-11 05:00'));
+    $assert($hint === ['kind' => 'saida', 'reason' => 'review', 'previous' => '2020-07-10 22:00:19', 'next' => '2020-07-11 06:00:07'],
+        'Sugere saída pela entrada da noite anterior e prevê revisão da batida posterior');
+    $assert(wf_ponto_request_hint($pdo, 202, new DateTimeImmutable('2020-07-11T08:00:00Z')) === $hint, 'Sugestão compara instantes e exibe horário de São Paulo');
+    $hint = wf_ponto_request_hint($pdo, 202, $at('2020-07-11 07:00'));
+    $assert($hint['kind'] === 'entrada' && $hint['reason'] === 'ok' && $hint['previous'] === '2020-07-11 06:00:07', 'Após a saída da manhã sugere entrada');
+    $hint = wf_ponto_request_hint($pdo, 202, $at('2020-07-10 21:00'));
+    $assert($hint['kind'] === 'entrada' && $hint['reason'] === 'review' && $hint['previous'] === null, 'Inclusão antes da primeira batida exige revisão');
+    $assert(wf_ponto_request_hint($pdo, 202, $at('2020-07-10 22:00'))['reason'] === 'duplicate', 'Minuto com batida de segundos diferentes não é sugerido');
+
+    $seed(203, true, '2020-07-10 08:00:00');
+    $seed(203, false, '2020-07-10 12:00:00');
+    $seed(203, true, '2020-07-10 13:00:00');
+    $seed(203, false, '2020-07-10 17:00:00');
+    $hint = wf_ponto_request_hint($pdo, 203, $at('2020-07-10 12:30'));
+    $assert($hint['kind'] === 'entrada' && $hint['previous'] === '2020-07-10 12:00:00' && $hint['next'] === '2020-07-10 13:00:00',
+        'Horário esquecido usa vizinhos cronológicos, sem depender da última batida do dia');
+    $assert(wf_ponto_request_hint($pdo, 203, $at('2020-07-10 09:00'))['kind'] === 'saida', 'Sugere saída dentro do período da manhã');
+    $assert(wf_ponto_request_hint($pdo, 203, $at('2020-07-10 18:00'))['kind'] === 'entrada', 'Fim do histórico confirmado inicia novo período');
+    $assert(wf_ponto_adjust($pdo, 1, 202, $nightEntry, $at('2020-07-10 22:00:19')->format('Y-m-d\TH:i:s.uP'),
+        $at('2020-07-10 23:00:19'), 'entrada:0:0'), 'Ajusta entrada noturna para conferir a sugestão');
+    $assert(wf_ponto_request_hint($pdo, 202, $at('2020-07-10 22:30'))['kind'] === 'entrada'
+        && wf_ponto_request_hint($pdo, 202, $at('2020-07-10 23:30'))['kind'] === 'saida', 'Sugestão respeita o horário efetivo ajustado');
+
+    $assert(wf_ponto_write_request($pdo, 202, null, null, $at('2020-07-11 07:00'), 'entrada'), 'Cria pedido para testar sugestão sem aprovação');
+    $requestId = (int) wf_ponto_requests($pdo, 202)['items'][0]['id'];
+    $assert(wf_ponto_request_hint($pdo, 202, $at('2020-07-11 07:00'))['reason'] === 'duplicate', 'Sugestão impede novo pedido no mesmo minuto');
+    $assert(wf_ponto_request_hint($pdo, 202, $at('2020-07-11 07:00'), $requestId)['reason'] === 'ok', 'Edição desconsidera apenas o próprio pedido');
+    $hint = wf_ponto_request_hint($pdo, 202, $at('2020-07-11 08:00'));
+    $assert($hint['kind'] === 'entrada' && $hint['reason'] === 'pending' && $hint['previous'] === '2020-07-11 06:00:07',
+        'Outra pendência avisa sem transformar entrada solicitada em batida oficial');
+    $assert(wf_ponto_request_hint($pdo, 201, $at('2020-07-11 08:00'))['reason'] === 'ok', 'Não considera pendências de outra pessoa');
+    $assert(wf_ponto_write_request($pdo, 202, $requestId, 1, null, null)
+        && wf_ponto_request_hint($pdo, 202, $at('2020-07-11 08:00'))['reason'] === 'ok', 'Pedido cancelado não altera sugestão');
+
+    $assert(wf_ponto_set_day_off($pdo, 1, 204, '2020-07-10', true, true), 'Prepara feriado para conferir intervalo');
+    $seed(204, true, '2020-07-09 22:00:00');
+    $hint = wf_ponto_request_hint($pdo, 204, $at('2020-07-11 06:00'));
+    $assert($hint['kind'] === null && $hint['reason'] === 'off', 'Saída não forma período atravessando feriado');
+    $assert(!wf_ponto_write_request($pdo, 204, null, null, $at('2020-07-11 06:00'), 'saida'), 'Gravação revalida conflito de folga sob o bloqueio');
+    $assert(wf_ponto_set_day_off($pdo, 1, 204, '2020-07-10', false)
+        && wf_ponto_request_hint($pdo, 204, $at('2020-07-11 06:00'))['kind'] === 'saida', 'Remover feriado considera o último estado do dia');
+    $assert(wf_ponto_set_day_off($pdo, 1, 205, '2020-07-11', true), 'Prepara folga anterior à próxima batida');
+    $seed(205, true, '2020-07-12 06:00:00');
+    $assert(wf_ponto_request_hint($pdo, 205, $at('2020-07-10 22:00'))['reason'] === 'off', 'Entrada antes da folga identifica conflito até a próxima batida');
+    $assert(wf_ponto_request_hint($pdo, 205, $at('2020-07-11 08:00'))['reason'] === 'off', 'Não sugere batida no próprio dia de folga');
     echo "Ponto: {$checks} verificacoes passaram.\n";
 } finally {
     if ($pdo->inTransaction()) {
