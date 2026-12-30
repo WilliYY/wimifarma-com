@@ -884,7 +884,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['wf_home_action'] 
 
 $homeAuthenticated = !empty($_SESSION['wf_home_authenticated']);
 $homeAction = $_POST['wf_home_action'] ?? null;
-$homePontoAction = $_SERVER['REQUEST_METHOD'] === 'POST' && in_array($homeAction, array('ponto_bater', 'ponto_desfazer', 'ponto_retirar', 'ponto_observacao', 'ponto_ajustar', 'ponto_incluir', 'ponto_folga'), true)
+$homePontoAction = $_SERVER['REQUEST_METHOD'] === 'POST' && in_array($homeAction, array('ponto_bater', 'ponto_desfazer', 'ponto_retirar', 'ponto_observacao', 'ponto_ajustar', 'ponto_incluir', 'ponto_folga',
+    'ponto_solicitar', 'ponto_excluir_solicitacao', 'ponto_aprovar', 'ponto_recusar'), true)
     ? $homeAction : '';
 if ($homePontoAction !== '' && !$homeAuthenticated) {
     wf_home_expired_form(true);
@@ -2452,8 +2453,8 @@ $homeShowTasks = !$homePontoPage && wf_home_tasks_allowed($homeUserIdentity);
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Wimifarma</title>
     <?php if ($homePonto !== null): ?>
-        <link rel="stylesheet" href="/ponto.css?v=11">
-        <script src="/ponto.js?v=10" type="module"></script>
+        <link rel="stylesheet" href="/ponto.css?v=12">
+        <script src="/ponto.js?v=11" type="module"></script>
     <?php endif; ?>
     <?php if ($homeShowTasks): ?>
         <link rel="stylesheet" href="/assets/home-tasks.css?v=2">

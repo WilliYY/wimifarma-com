@@ -132,4 +132,26 @@ CREATE TRIGGER core_ponto_notes_append_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON core_ponto_notes
     FOR EACH STATEMENT EXECUTE FUNCTION core_ponto_prevent_mutation();
 
+-- A forgotten punch remains separate from worked hours until the master approves it.
+CREATE TABLE IF NOT EXISTS core_ponto_requests (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES core_users(id) ON DELETE RESTRICT,
+    requested_at TIMESTAMPTZ NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('entrada', 'saida')),
+    state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'cancelled', 'approved', 'rejected')),
+    revision BIGINT NOT NULL DEFAULT 1 CHECK (revision > 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    reviewer_id BIGINT REFERENCES core_users(id) ON DELETE RESTRICT CHECK (reviewer_id <> user_id),
+    reviewed_at TIMESTAMPTZ,
+    punch_id BIGINT UNIQUE REFERENCES core_ponto_punches(id) ON DELETE RESTRICT,
+    CHECK ((state = 'approved') = (punch_id IS NOT NULL)),
+    CHECK ((state IN ('approved', 'rejected')) = (reviewer_id IS NOT NULL)),
+    CHECK ((reviewed_at IS NULL) = (reviewer_id IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS core_ponto_requests_pending_time_idx
+    ON core_ponto_requests (user_id, requested_at) WHERE state = 'pending';
+CREATE INDEX IF NOT EXISTS core_ponto_requests_reviewed_idx
+    ON core_ponto_requests (user_id, reviewed_at DESC, id DESC) WHERE reviewed_at IS NOT NULL;
+
 COMMIT;

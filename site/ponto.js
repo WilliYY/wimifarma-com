@@ -8,6 +8,64 @@ if (person) {
 
 const dialog = document.getElementById('ponto-day');
 const review = document.getElementById('ponto-review');
+const requests = document.getElementById('ponto-requests');
+
+// Mantém o botão usado no POST, inclusive quando a ação depende dele.
+for (const panel of [requests, review]) {
+    if (!panel) continue;
+    panel.addEventListener('submit', (event) => {
+        const question = event.submitter?.dataset.confirm;
+        if (panel.hasAttribute('aria-busy') || (question && !window.confirm(question))) {
+            event.preventDefault();
+            return;
+        }
+        panel.setAttribute('aria-busy', 'true');
+    });
+    window.addEventListener('pageshow', () => panel.removeAttribute('aria-busy'));
+}
+
+if (requests) {
+    const form = requests.querySelector('[data-request-form]');
+    const cancel = form?.querySelector('[data-cancel-edit]');
+    const title = requests.querySelector('#ponto-requests-title');
+    const defaultTitle = title.textContent;
+    let selectedDate;
+    function setRequest(editor) {
+        const editing = Boolean(editor);
+        form.reset();
+        const fields = form.elements;
+        for (const field of ['ponto_pedido', 'ponto_revisao']) {
+            fields[field].disabled = !editing;
+            fields[field].value = editing ? editor.form.elements[field].value : '';
+        }
+        fields.ponto_dia.value = editing ? editor.dataset.date : selectedDate;
+        if (editing) {
+            fields.ponto_hora.value = editor.dataset.time;
+            fields.ponto_tipo.value = editor.dataset.kind;
+        }
+        title.textContent = editing ? 'Editar solicitação' : defaultTitle;
+        cancel.hidden = !editing;
+        form.querySelector('[type="submit"]').textContent = editing ? 'Salvar alterações' : 'Enviar solicitação';
+        requests.scrollTop = 0;
+        fields.ponto_hora.focus({preventScroll: true});
+    }
+    for (const button of document.querySelectorAll('[data-open-requests]')) {
+        button.addEventListener('click', () => {
+            requests.showModal();
+            requests.scrollTop = 0;
+            if (form) {
+                selectedDate = button.dataset.requestDay || form.elements.ponto_dia.defaultValue;
+                setRequest();
+            }
+        });
+    }
+    for (const edit of requests.querySelectorAll('[data-edit-request]')) {
+        edit.addEventListener('click', () => setRequest(edit));
+    }
+    cancel?.addEventListener('click', () => setRequest());
+    requests.querySelector('[data-close]').addEventListener('click', () => requests.close());
+}
+
 if (review) {
     review.querySelector('[data-cancel]').addEventListener('click', () => review.close());
     review.showModal();
@@ -67,6 +125,11 @@ function openDay(day, editNote = false) {
         : 'Folga';
     dialog.querySelector('[data-count]').textContent = day.off ? offSummary + ' · ' + summary : summary;
     dialog.querySelector('[data-marks]').replaceChildren(...day.marks.map(renderMark));
+    const request = dialog.querySelector('[data-open-requests]');
+    if (request) {
+        request.hidden = day.off || day.date > document.body.dataset.today;
+        request.dataset.requestDay = day.date;
+    }
     const note = dialog.querySelector('[data-note]');
     note.textContent = day.note;
     note.hidden = !day.note;

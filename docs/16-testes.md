@@ -263,4 +263,6 @@ O runner nao chama OpenAI e nao executa escritas reais nos modulos.
 
 ## Regressão do Ponto e XP
 
+Em **Esqueci**, teste criar, editar, excluir, recusar e aprovar. Confira a separação por titular, o bloqueio de aprovação por perfil admin sem login mestre, uma edição após a prévia, o reenvio da mesma aprovação e uma folga marcada depois do pedido. Valide que somente a aprovação cria batida e XP. No navegador, confira o atalho, a data vinda do calendário, o cancelamento da exclusão e a prévia de reclassificação de entrada em saída.
+
 Em PostgreSQL descartável, com `PONTO_TEST_DSN`, `PONTO_TEST_USER` e `PONTO_TEST_PASSWORD`, rode `php scripts/test-ponto.php` e `php scripts/test-ponto-xp.php`. Os testes criam e removem seus próprios esquemas. Verifique inclusão e retirada pelo mestre, bloqueio do colaborador, prévia vencida, alteração de sequência, folga, 200 XP por batida, retry, estorno e ausência de retroativo. Execute também `npm test --prefix apps/xp` e `node --check site/ponto.js`.

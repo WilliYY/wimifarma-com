@@ -37,7 +37,7 @@ $seed = static function (int $userId, bool $open, string $time) use ($pdo, $at):
     return (string) $statement->fetchColumn();
 };
 try {
-    $pdo->exec("CREATE TABLE core_users (id BIGINT PRIMARY KEY, username_normalized TEXT, active BOOLEAN, role TEXT)");
+    $pdo->exec("CREATE TABLE core_users (id BIGINT PRIMARY KEY, username_normalized TEXT, active BOOLEAN, role TEXT, display_name TEXT)");
     $sql = file_get_contents(__DIR__ . '/../ops/postgres/ponto.sql');
     $pdo->exec($sql);
     $pdo->exec($sql);
@@ -434,7 +434,7 @@ try {
         }
     }
     $assert(wf_ponto_notes($pdo, 27, $noteDay, '2020-07-11')[$noteDay]['note'] === '' && (int) $pdo->query("SELECT count(*) FROM core_ponto_notes WHERE user_id = 27 AND day = '2020-07-10'")->fetchColumn() === 3, 'Mutacoes bloqueadas preservam remocao e historico das observacoes');
-    foreach (['UPDATE core_ponto_punches SET is_open = false', 'DELETE FROM core_ponto_punches', 'TRUNCATE core_ponto_punches, core_ponto_adjustments, core_ponto_reclassifications, core_ponto_undos, core_ponto_xp_outbox', 'DELETE FROM core_ponto_adjustments', 'DELETE FROM core_ponto_days_off', 'UPDATE core_ponto_days_off SET day_off = false', 'TRUNCATE core_ponto_days_off', 'DELETE FROM core_ponto_reclassifications', 'UPDATE core_ponto_reclassifications SET adjusted_open = true', 'TRUNCATE core_ponto_reclassifications', 'UPDATE core_ponto_undos SET actor_user_id = 1', 'DELETE FROM core_ponto_undos', 'TRUNCATE core_ponto_undos'] as $mutation) {
+    foreach (['UPDATE core_ponto_punches SET is_open = false', 'DELETE FROM core_ponto_punches', 'TRUNCATE core_ponto_punches, core_ponto_adjustments, core_ponto_reclassifications, core_ponto_undos, core_ponto_xp_outbox, core_ponto_requests', 'DELETE FROM core_ponto_adjustments', 'DELETE FROM core_ponto_days_off', 'UPDATE core_ponto_days_off SET day_off = false', 'TRUNCATE core_ponto_days_off', 'DELETE FROM core_ponto_reclassifications', 'UPDATE core_ponto_reclassifications SET adjusted_open = true', 'TRUNCATE core_ponto_reclassifications', 'UPDATE core_ponto_undos SET actor_user_id = 1', 'DELETE FROM core_ponto_undos', 'TRUNCATE core_ponto_undos'] as $mutation) {
         try {
             $pdo->exec($mutation);
             $assert(false, 'Mutacao indevida aceita');
@@ -442,6 +442,71 @@ try {
             $assert(str_contains($expected->getMessage(), 'Batidas do Ponto sao imutaveis'), 'Historico protegido');
         }
     }
+    $pdo->exec("INSERT INTO core_users VALUES (91, 'solicitante', true, 'user', 'Pessoa Teste'), (92, 'colega', true, 'user', NULL)");
+    $assert(wf_ponto_requests($pdo, 3) === null && wf_ponto_requests($pdo, 4) === null, 'Sem atalho para contas institucionais ou inativas');
+    $countRequestsXP = static fn(): int => (int) $pdo->query('SELECT count(*) FROM core_ponto_xp_outbox x
+        JOIN core_ponto_punches p ON p.id = x.punch_id WHERE p.user_id IN (91, 92)')->fetchColumn();
+    $time = $at('2020-07-10 08:00');
+    foreach ([1, 3, 4, 99999] as $invalid) {
+        $assert(!wf_ponto_write_request($pdo, $invalid, null, null, $time, 'entrada'), 'Somente colaborador ativo pode pedir');
+    }
+    $assert(!wf_ponto_write_request($pdo, 91, null, null, $at('tomorrow'), 'saida'), 'Recusa futuro');
+    $assert(!wf_ponto_write_request($pdo, 91, null, null, $time, 'outro'), 'Recusa tipo inválido');
+    $_POST = ['ponto_dia' => '2020-07-10', 'ponto_hora' => '08:00', 'ponto_tipo' => 'entrada'];
+    $assert(wf_home_ponto_own_request($pdo, 91, 'ponto_solicitar')['ok'], 'Solicita entrada');
+    $assert(!wf_ponto_write_request($pdo, 91, null, null, $time, 'saida'), 'Não duplica minuto pendente');
+    $list = wf_ponto_requests($pdo, 1);
+    $id = (int) $list['items'][0]['id'];
+    $assert($list['master'] && $list['items'][0]['label'] === 'Pessoa Teste' && $list['items'][0]['time'] === '08:00', 'Mestre vê identificação e horário local');
+    $assert(!wf_ponto_requests($pdo, 6)['items'] && !wf_ponto_requests($pdo, 92)['items'], 'Nem perfil admin nem colega veem pedidos alheios');
+    $assert(wf_ponto_status($pdo, 91)['id'] === '0' && $countRequestsXP() === 0, 'Pedido não cria batida nem XP');
+    $assert(!wf_ponto_write_request($pdo, 92, $id, 1, $time, 'saida') && !wf_ponto_write_request($pdo, 92, $id, 1, null, null), 'Não edita nem exclui pedido alheio');
+    $assert(!wf_ponto_approve_request($pdo, 6, 91, $id, 1, null, $preview) && !wf_ponto_reject_request($pdo, 6, 91, $id, 1), 'Perfil admin não decide');
+    $assert(!wf_ponto_approve_request($pdo, 91, 91, $id, 1, null, $preview) && !wf_ponto_approve_request($pdo, 1, 92, $id, 1, null, $preview), 'Sem autoaprovação nem troca de titular');
+    $_POST['ponto_pedido'] = (string) $id;
+    $_POST['ponto_hora'] = '17:00';
+    $_POST['ponto_tipo'] = 'saida';
+    $assert(!wf_home_ponto_own_request($pdo, 91, 'ponto_solicitar')['ok'], 'Edição sem revisão não vira novo pedido');
+    $_POST['ponto_revisao'] = '1';
+    $assert(wf_home_ponto_own_request($pdo, 91, 'ponto_solicitar')['ok'], 'Edita tipo e horário');
+    $assert(!wf_ponto_approve_request($pdo, 1, 91, $id, 1, null, $preview) && !wf_ponto_reject_request($pdo, 1, 91, $id, 1), 'Não decide revisão anterior');
+    $assert(!wf_ponto_approve_request($pdo, 1, 91, $id, 2, null, $preview), 'Saída isolada não vira entrada');
+    $_POST['ponto_revisao'] = '2';
+    $assert(wf_home_ponto_own_request($pdo, 91, 'ponto_excluir_solicitacao')['ok'] && !wf_ponto_requests($pdo, 1)['items'], 'Exclui pendência');
+    $assert(!wf_ponto_approve_request($pdo, 1, 91, $id, 2, null, $preview) && $countRequestsXP() === 0, 'Pedido excluído não gera batida');
+
+    $seed(91, true, '2020-07-10 17:00:19');
+    $assert(!wf_ponto_write_request($pdo, 91, null, null, $at('2020-07-10 17:00'), 'saida'), 'Não duplica batida com segundos no minuto');
+    $assert(wf_ponto_write_request($pdo, 91, null, null, $time, 'entrada'), 'Pede entrada esquecida antes da saída real');
+    $id = (int) wf_ponto_requests($pdo, 91)['items'][0]['id'];
+    $_POST = ['ponto_pedido' => (string) $id, 'ponto_revisao' => '1', 'ponto_hora' => '11:00', 'ponto_tipo' => 'saida'];
+    $review = wf_home_ponto_admin_write($pdo, 1, 91, 'ponto_aprovar')['review'];
+    $assert($review['action'] === 'ponto_aprovar' && $review['entry'] === '08:00' && $review['request_id'] === $id
+        && $review['changes'][0]['open'] === false && $countRequestsXP() === 0, 'Prévia confere horário salvo e não grava');
+    $assert(wf_ponto_write_request($pdo, 91, $id, 1, $time, 'entrada'), 'Editar durante revisão renova a versão');
+    $assert(!wf_ponto_approve_request($pdo, 1, 91, $id, 2, $review['token'], $preview), 'Token anterior não serve mesmo com o mesmo horário');
+    $_POST['ponto_revisao'] = '2';
+    $review = wf_home_ponto_admin_write($pdo, 1, 91, 'ponto_aprovar')['review'];
+    $_POST['ponto_confirmacao'] = $review['token'];
+    $assert(wf_home_ponto_admin_write($pdo, 1, 91, 'ponto_aprovar')['ok'], 'Mestre confirma inclusão e reclassificação');
+    $assert(!wf_home_ponto_admin_write($pdo, 1, 91, 'ponto_aprovar')['ok'] && $countRequestsXP() === 1, 'Reenvio não duplica XP');
+    $assert(wf_ponto_month($pdo, 91, $time)['month_seconds'] === 9 * 3600 + 19 && !wf_ponto_status($pdo, 91)['is_open'], 'Período aprovado fecha e soma');
+    $assert(!wf_ponto_write_request($pdo, 91, $id, 3, null, null) && !wf_ponto_write_request($pdo, 91, $id, 3, $time, 'saida')
+        && wf_ponto_requests($pdo, 91)['items'][0]['state'] === 'approved', 'Aprovado visível e protegido');
+    $assert((int) $pdo->query("SELECT count(*) FROM core_ponto_requests r JOIN core_ponto_punches p ON p.id = r.punch_id
+        WHERE r.reviewer_id = 1 AND p.actor_user_id = 1 AND p.user_id = r.user_id AND p.punched_at = r.requested_at")->fetchColumn() === 1, 'Vínculo auditável com a inclusão manual');
+
+    $seed(92, true, '2020-07-10 07:00:00');
+    $assert(wf_ponto_write_request($pdo, 92, null, null, $time, 'saida'), 'Pede saída');
+    $id = (int) wf_ponto_requests($pdo, 1)['items'][0]['id'];
+    $assert(wf_ponto_approve_request($pdo, 1, 92, $id, 1, null, $preview) && $countRequestsXP() === 2
+        && wf_ponto_month($pdo, 92, $time)['month_seconds'] === 3600, 'Aprova saída simples');
+    $assert(wf_ponto_write_request($pdo, 92, null, null, $at('2020-07-11 08:00'), 'entrada'), 'Cria pendência para dia livre');
+    $id = (int) wf_ponto_requests($pdo, 1)['items'][0]['id'];
+    $assert(wf_ponto_set_day_off($pdo, 1, 92, '2020-07-11', true, true)
+        && !wf_ponto_approve_request($pdo, 1, 92, $id, 1, null, $preview), 'Feriado posterior impede aprovação');
+    $assert(wf_ponto_reject_request($pdo, 1, 92, $id, 1) && !wf_ponto_requests($pdo, 1)['items']
+        && wf_ponto_requests($pdo, 92)['items'][0]['state'] === 'rejected' && $countRequestsXP() === 2, 'Recusa sem XP');
     echo "Ponto: {$checks} verificacoes passaram.\n";
 } finally {
     if ($pdo->inTransaction()) {

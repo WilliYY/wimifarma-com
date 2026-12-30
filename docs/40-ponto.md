@@ -40,6 +40,16 @@ Cada entrada ou saída nova, inclusive uma inclusão manual, rende **200 XP** ao
 
 O core enfileira a recompensa na mesma transação da batida em `core_ponto_xp_outbox`. Após a gravação, a Home sincroniza com o Postgres do XP. Em caso de falha ou vínculo ausente, a próxima consulta do titular ou do administrador ao ponto dele tenta novamente após 30 segundos. Verifique pendências por `synced_at IS NULL` e `last_error`. A origem `ponto_punch` e o ID da batida impedem duplicações. O lançamento tem valor financeiro zero, fica fora das contagens de vendas e só pode ser estornado pelo Ponto.
 
+## Esqueci
+
+Na Home ou no calendário, abra **Esqueci**, escolha data, hora e **Entrada** ou **Saída** e envie o pedido. Ao abrir pelo detalhe de um dia, a data já vem preenchida. É possível editar ou excluir o próprio pedido enquanto ele aguarda aprovação. A exclusão pede confirmação e mantém o histórico do cancelamento. O colaborador vê também as cinco decisões mais recentes.
+
+O mestre `adm` abre **Solicitações** na Home ou no Ponto. A fila inclui os pedidos pendentes da equipe ativa em todos os meses. Ele pode recusar ou aprovar o horário solicitado. Se uma entrada esquecida transformar a batida seguinte em saída, por exemplo, o sistema mostra a prévia e aguarda **Confirmar aprovação**. Fechar a prévia deixa o pedido pendente. Uma saída sem entrada compatível fica pendente até a sequência ser regularizada.
+
+Os pedidos ficam em `core_ponto_requests`. A sessão identifica o titular, e cada alteração exige CSRF e a revisão atual. O servidor rejeita horário futuro, folga, feriado e minuto já registrado ou solicitado. Na aprovação, bloqueia as contas e o pedido, lê a versão salva e valida de novo a sequência e as folgas. A prévia inclui ID e revisão do pedido. Qualquer alteração exige nova revisão.
+
+A aprovação grava, na mesma transação, a decisão do mestre, o vínculo com a batida manual, as reclassificações necessárias e a fila de XP. O Ponto e o XP ignoram pedidos pendentes, cancelados ou recusados. A batida aprovada segue as regras normais de correção administrativa, sem disparar aviso de batida ao vivo.
+
 ## Correções do administrador
 
 Cada pessoa consulta e bate o próprio ponto. Apenas o login mestre exato `adm` pode selecionar outra conta individual ativa e usar as ações abaixo. O perfil `admin` por si só não dá essa permissão.
@@ -69,7 +79,7 @@ Novas batidas pessoais gravam `origin_ip` e `origin_device` em `core_ponto_punch
 
 A ação `ponto_observacao` rejeita conta de destino. Usa a sessão, CSRF, bloqueio da conta ativa e a revisão do dia para proteger edições simultâneas. Cada alteração gera uma linha imutável em `core_ponto_notes`. A revisão mais recente vale para o calendário e a Home. Texto vazio indica remoção.
 
-Antes de publicar o PHP em um ambiente, aplique a migração versionada. Use a conta dona do schema core e ajuste o nome do container e do banco conforme o ambiente. Em instalações já atualizadas com o Ponto e XP, basta aplicar o `ALTER TABLE` de `paid_holiday` em `ponto.sql`. O padrão falso mantém todas as folgas antigas com 0h. A ação `ponto_folga` aceita `1` para folga, `feriado` para feriado remunerado e `0` para remover. A última linha por pessoa e data determina o estado e o histórico preserva o autor de cada alteração.
+Antes de publicar o PHP em um ambiente, aplique a migração versionada. Use a conta dona do schema core e ajuste o nome do container e do banco conforme o ambiente. Reaplique `ponto.sql` para criar a tabela de solicitações e os índices, inclusive em instalações com Ponto e XP ativos. O padrão falso mantém todas as folgas antigas com 0h. A ação `ponto_folga` aceita `1` para folga, `feriado` para feriado remunerado e `0` para remover. A última linha por pessoa e data determina o estado e o histórico preserva o autor de cada alteração.
 
 ```bash
 docker exec -i wimifarma-core-db psql -X -v ON_ERROR_STOP=1 -U wimifarma_core -d wimifarma_core < ops/postgres/ponto.sql

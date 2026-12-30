@@ -77,6 +77,106 @@ function wf_ponto_origin_label(array $mark): string
     return $device . ' · ' . ($mark['origin_ip'] ? 'IP ' . $mark['origin_ip'] : 'IP indisponível');
 }
 
+function wf_ponto_requests_button(array $requests): void
+{
+    $pending = count(array_filter($requests['items'], static fn(array $item): bool => $item['state'] === 'pending'));
+    ?>
+    <button type="button" class="ponto-requests-button" data-open-requests aria-haspopup="dialog" aria-controls="ponto-requests">
+        <?php wf_ponto_icon($requests['master'] ? 'clock' : 'edit'); ?>
+        <?php echo $requests['master'] ? 'Solicitações' : 'Esqueci'; ?>
+        <?php if ($pending): ?><span><?php echo $pending; ?> <span class="wf-visually-hidden"><?php echo $pending === 1 ? 'pendente' : 'pendentes'; ?></span></span><?php endif; ?>
+    </button>
+    <?php
+}
+
+function wf_ponto_request_fields(string $csrf, string $return, string $month): void
+{
+    ?>
+    <input type="hidden" name="wf_home_csrf" value="<?php echo wf_home_e($csrf); ?>">
+    <input type="hidden" name="ponto_return" value="<?php echo wf_home_e($return); ?>">
+    <input type="hidden" name="mes" value="<?php echo wf_home_e($month); ?>">
+    <?php
+}
+
+function wf_ponto_requests_dialog(array $requests, string $csrf, string $return, string $month): void
+{
+    $master = $requests['master'];
+    $today = wf_home_e($requests['today']);
+    $pending = $history = [];
+    foreach ($requests['items'] as $item) {
+        if ($item['state'] === 'pending') $pending[] = $item;
+        elseif (in_array($item['state'], ['approved', 'rejected'], true)) $history[] = $item;
+    }
+    ?>
+    <dialog class="ponto-dialog" id="ponto-requests" aria-labelledby="ponto-requests-title">
+        <header>
+            <div>
+                <span><?php echo $master ? 'Equipe' : 'Meu ponto'; ?></span>
+                <h2 id="ponto-requests-title"><?php echo $master ? 'Solicitações de ponto' : 'Esqueci de bater o ponto'; ?></h2>
+            </div>
+            <button type="button" class="ponto-text-button" data-close>Fechar</button>
+        </header>
+        <?php if (!$master): ?>
+            <form method="post" action="/" data-request-form>
+                <?php wf_ponto_request_fields($csrf, $return, $month); ?>
+                <input type="hidden" name="wf_home_action" value="ponto_solicitar">
+                <input type="hidden" name="ponto_pedido" disabled>
+                <input type="hidden" name="ponto_revisao" disabled>
+                <div class="ponto-request-fields">
+                    <label>Data<input type="date" name="ponto_dia" required max="<?php echo $today; ?>" value="<?php echo $today; ?>"></label>
+                    <label>Hora<input type="time" name="ponto_hora" required step="60"></label>
+                </div>
+                <div class="ponto-request-kind" role="radiogroup" aria-label="Tipo de batida">
+                    <label><input type="radio" name="ponto_tipo" value="entrada" required><?php wf_ponto_icon('in'); ?> Entrada</label>
+                    <label><input type="radio" name="ponto_tipo" value="saida" required><?php wf_ponto_icon('out'); ?> Saída</label>
+                </div>
+                <p>A batida só entra no ponto após aprovação do administrador.</p>
+                <div class="ponto-request-actions">
+                    <button type="button" class="ponto-text-button" data-cancel-edit hidden>Cancelar edição</button>
+                    <button class="wf-ponto-button" type="submit">Enviar solicitação</button>
+                </div>
+            </form>
+        <?php endif; ?>
+        <?php if ($master || $pending): ?>
+            <h3>Aguardando aprovação · <?php echo count($pending); ?></h3>
+            <?php if (!$pending): ?><p>Nenhuma solicitação pendente.</p><?php endif; ?>
+        <?php endif; ?>
+        <?php foreach ([$pending, $history] as $group => $items): ?>
+            <?php if ($group === 1 && $items): ?><h3>Decisões recentes</h3><?php endif; ?>
+            <?php foreach ($items as $item):
+                $kind = $item['kind'] === 'entrada' ? 'Entrada' : 'Saída';
+                $date = (new DateTimeImmutable($item['day']))->format('d/m/Y');
+                $summary = $kind . ' às ' . $item['time'] . ' · ' . $date;
+                ?>
+                <div class="ponto-request-row" data-request-id="<?php echo (int) $item['id']; ?>">
+                    <div>
+                        <?php if ($master): ?><strong><?php echo wf_home_e($item['label']); ?></strong><?php endif; ?>
+                        <span><?php echo wf_home_e($summary); ?></span>
+                    </div>
+                    <?php if ($item['state'] === 'pending'): ?>
+                        <form method="post" action="/" class="ponto-request-actions">
+                            <?php wf_ponto_request_fields($csrf, $return, $month); ?>
+                            <input type="hidden" name="ponto_pedido" value="<?php echo (int) $item['id']; ?>">
+                            <input type="hidden" name="ponto_revisao" value="<?php echo (int) $item['revision']; ?>">
+                            <?php if ($master): ?>
+                                <input type="hidden" name="ponto_usuario" value="<?php echo (int) $item['user_id']; ?>">
+                                <button type="submit" class="wf-ponto-button" name="wf_home_action" value="ponto_aprovar">Aprovar</button>
+                                <button type="submit" class="ponto-text-button" name="wf_home_action" value="ponto_recusar" data-confirm="<?php echo wf_home_e('Recusar a solicitação de ' . $item['label'] . '? ' . $summary); ?>">Recusar</button>
+                            <?php else: ?>
+                                <button type="button" class="ponto-text-button" data-edit-request data-date="<?php echo wf_home_e($item['day']); ?>" data-time="<?php echo wf_home_e($item['time']); ?>" data-kind="<?php echo wf_home_e($item['kind']); ?>">Editar</button>
+                                <button type="submit" class="ponto-text-button" name="wf_home_action" value="ponto_excluir_solicitacao" data-confirm="<?php echo wf_home_e('Excluir esta solicitação? ' . $summary); ?>">Excluir</button>
+                            <?php endif; ?>
+                        </form>
+                    <?php else: ?>
+                        <strong class="ponto-request-result <?php echo $item['state'] === 'approved' ? 'is-approved' : ''; ?>"><?php echo $item['state'] === 'approved' ? 'Aprovada' : 'Recusada'; ?></strong>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+        <?php endforeach; ?>
+    </dialog>
+    <?php
+}
+
 function wf_ponto_render_shortcut(?array $status, string $csrf, ?array $feedback): void
 {
     ?>
@@ -84,6 +184,7 @@ function wf_ponto_render_shortcut(?array $status, string $csrf, ?array $feedback
         <div class="wf-ponto-shortcut-heading">
             <h2 id="wf-ponto-shortcut-title"><?php wf_ponto_icon('clock'); ?> Meu ponto</h2>
             <a class="wf-ponto-link" href="/?ponto=1">Ver meu ponto <span aria-hidden="true">→</span></a>
+            <?php if (isset($status['requests'])) wf_ponto_requests_button($status['requests']); ?>
         </div>
         <?php wf_ponto_view_feedback($feedback); ?>
         <?php wf_ponto_view_clock($status, $csrf, 'home'); ?>
@@ -116,6 +217,7 @@ function wf_ponto_render_shortcut(?array $status, string $csrf, ?array $feedback
         <?php if (($status['note'] ?? '') !== ''): ?>
             <p class="wf-ponto-today-note"><strong>Hoje</strong> <?php echo wf_home_e($status['note']); ?></p>
         <?php endif; ?>
+        <?php if (isset($status['requests'])) wf_ponto_requests_dialog($status['requests'], $csrf, 'home', substr($status['requests']['today'], 0, 7)); ?>
     </section>
     <?php
 }
@@ -222,7 +324,7 @@ function wf_ponto_admin_fields(string $action, int $targetId, string $csrf, stri
     <?php
 }
 
-function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string $userLabel, ?array $status, bool $own): void
+function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string $userLabel, ?array $status, bool $own, bool $canRequest = false): void
 {
     ?>
     <dialog class="ponto-dialog" id="ponto-day" aria-labelledby="ponto-day-label">
@@ -233,6 +335,9 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
         </header>
         <p class="ponto-note-text" data-note hidden></p>
         <div data-marks></div>
+        <?php if ($canRequest): ?>
+            <button type="button" class="ponto-requests-button" data-open-requests aria-haspopup="dialog" aria-controls="ponto-requests"><?php wf_ponto_icon('edit'); ?> Esqueci</button>
+        <?php endif; ?>
         <?php if ($own): ?>
             <details class="ponto-notes">
                 <summary>Adicionar observação</summary>
@@ -303,6 +408,7 @@ function wf_ponto_day_dialog(?int $targetId, string $csrf, string $month, string
 
 function wf_ponto_review_dialog(array $review, string $csrf, string $month, string $userLabel): void
 {
+    $isApproval = ($review['action'] ?? '') === 'ponto_aprovar';
     $isRemoval = isset($review['remove_id']);
     $isEntry = $isRemoval ? (bool) $review['remove_open'] : $review['entry'] !== '';
     $day = new DateTimeImmutable($review['day']);
@@ -311,7 +417,7 @@ function wf_ponto_review_dialog(array $review, string $csrf, string $month, stri
         <header>
             <div>
                 <span><?php echo wf_home_e($userLabel); ?></span>
-                <h2 id="ponto-review-title"><?php echo $isRemoval ? 'Conferir retirada' : 'Conferir inclusão'; ?></h2>
+                <h2 id="ponto-review-title"><?php echo $isApproval ? 'Conferir aprovação' : ($isRemoval ? 'Conferir retirada' : 'Conferir inclusão'); ?></h2>
             </div>
         </header>
         <div class="ponto-dialog-total">
@@ -329,9 +435,13 @@ function wf_ponto_review_dialog(array $review, string $csrf, string $month, stri
             <?php endforeach; ?>
         </ul>
         <form method="post" action="/">
-            <?php wf_ponto_admin_fields($isRemoval ? 'ponto_retirar' : 'ponto_incluir', $review['target'], $csrf, $month); ?>
-            <input type="hidden" name="ponto_dia" value="<?php echo wf_home_e($review['day']); ?>">
-            <?php if ($isRemoval): ?>
+            <?php wf_ponto_admin_fields($isApproval ? 'ponto_aprovar' : ($isRemoval ? 'ponto_retirar' : 'ponto_incluir'), $review['target'], $csrf, $month); ?>
+            <?php if (!$isApproval): ?><input type="hidden" name="ponto_dia" value="<?php echo wf_home_e($review['day']); ?>"><?php endif; ?>
+            <?php if ($isApproval): ?>
+                <input type="hidden" name="ponto_pedido" value="<?php echo (int) $review['request_id']; ?>">
+                <input type="hidden" name="ponto_revisao" value="<?php echo (int) $review['request_revision']; ?>">
+                <input type="hidden" name="ponto_return" value="ponto">
+            <?php elseif ($isRemoval): ?>
                 <input type="hidden" name="ponto_batida" value="<?php echo wf_home_e($review['remove_id']); ?>">
                 <input type="hidden" name="ponto_expected_at" value="<?php echo wf_home_e($review['remove_at']); ?>">
             <?php else: ?>
@@ -340,7 +450,7 @@ function wf_ponto_review_dialog(array $review, string $csrf, string $month, stri
             <?php endif; ?>
             <input type="hidden" name="ponto_confirmacao" value="<?php echo wf_home_e($review['token']); ?>">
             <button type="button" class="ponto-text-button" data-cancel autofocus>Cancelar</button>
-            <button class="wf-ponto-button<?php echo $isRemoval ? ' ponto-danger-button' : ''; ?>"><?php echo $isRemoval ? 'Confirmar retirada' : 'Confirmar inclusão'; ?></button>
+            <button class="wf-ponto-button<?php echo $isRemoval ? ' ponto-danger-button' : ''; ?>"><?php echo $isApproval ? 'Confirmar aprovação' : ($isRemoval ? 'Confirmar retirada' : 'Confirmar inclusão'); ?></button>
         </form>
     </dialog>
     <?php
@@ -363,8 +473,8 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Ponto · Wimifarma</title>
     <link rel="icon" type="image/svg+xml" href="<?php echo wf_home_e(wf_home_asset('assets/img/favicon.svg')); ?>">
-    <link rel="stylesheet" href="/ponto.css?v=11">
-    <script src="/ponto.js?v=10" type="module"></script>
+    <link rel="stylesheet" href="/ponto.css?v=12">
+    <script src="/ponto.js?v=11" type="module"></script>
 </head>
 <body class="wf-ponto-page" data-today="<?php echo $today->format('Y-m-d'); ?>">
     <header class="ponto-top">
@@ -413,6 +523,7 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
                 <a class="ponto-icon" aria-label="Próximo mês" href="<?php echo wf_home_e(wf_ponto_url($reference->modify('+1 month'), $targetId)); ?>"><?php wf_ponto_icon('right'); ?></a>
                 <a class="ponto-today-link" href="<?php echo wf_home_e(wf_ponto_url(null, $targetId)); ?>"><?php wf_ponto_icon('calendar'); ?>Hoje</a>
             </nav>
+            <?php if (isset($month['requests'])) wf_ponto_requests_button($month['requests']); ?>
             <?php if ($month !== null): ?>
                 <div class="ponto-month-total"><span>Total do mês</span><strong><?php echo wf_ponto_view_duration($month['month_seconds']); ?></strong></div>
             <?php endif; ?>
@@ -440,7 +551,8 @@ function wf_ponto_render_page(?array $status, ?array $month, string $csrf, ?arra
                     </div>
                 <?php endforeach; ?>
             </section>
-            <?php wf_ponto_day_dialog($targetId, $csrf, $yearMonth, $userLabel, $viewingOwn ? $status : null, $viewingOwn); ?>
+            <?php if (isset($month['requests'])) wf_ponto_requests_dialog($month['requests'], $csrf, 'ponto', $yearMonth); ?>
+            <?php wf_ponto_day_dialog($targetId, $csrf, $yearMonth, $userLabel, $viewingOwn ? $status : null, $viewingOwn, $viewingOwn && isset($month['requests']) && !$month['requests']['master']); ?>
             <?php if ($targetId !== null && ($feedback['review']['target'] ?? null) === $targetId): ?>
                 <?php wf_ponto_review_dialog($feedback['review'], $csrf, $yearMonth, $userLabel); ?>
             <?php endif; ?>

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/home-auth-security.php';
 require_once __DIR__ . '/home-ponto-xp.php';
+require_once __DIR__ . '/home-ponto-requests.php';
 
 function wf_ponto_origin(array $server, string $proxyIp): array
 {
@@ -282,11 +283,14 @@ function wf_ponto_remove(PDO $pdo, int $actorId, int $userId, string $punchId, s
 
 // Inclusion and removal must preview the very same sequence that will be committed.
 function wf_ponto_edit_sequence(PDO $pdo, int $actorId, int $userId, ?DateTimeImmutable $entry, ?DateTimeImmutable $exit,
-    ?string $removeId, ?string $expectedAt, ?string $confirmation, ?array &$preview): bool
+    ?string $removeId, ?string $expectedAt, ?string $confirmation, ?array &$preview,
+    ?int $requestId = null, ?int $requestRevision = null): bool
 {
     $preview = null;
     $removing = $removeId !== null;
-    if ($removing ? ($entry !== null || $exit !== null || !preg_match('/^[1-9][0-9]*$/D', $removeId))
+    if ($requestId !== null) {
+        if ($requestRevision === null || $actorId === $userId || $removing || $entry !== null || $exit !== null) return false;
+    } elseif ($removing ? ($entry !== null || $exit !== null || !preg_match('/^[1-9][0-9]*$/D', $removeId))
         : (($entry === null && $exit === null) || ($entry !== null && $exit !== null && $entry >= $exit))) {
         return false;
     }
@@ -295,6 +299,17 @@ function wf_ponto_edit_sequence(PDO $pdo, int $actorId, int $userId, ?DateTimeIm
         if (!wf_ponto_lock_admin($pdo, $actorId, $userId)) {
             $pdo->rollBack();
             return false;
+        }
+        if ($requestId !== null) {
+            // Read exactly what was submitted, under the same locks as the final punch.
+            $request = wf_ponto_request_pending($pdo, $userId, $requestId, $requestRevision);
+            if (!$request) {
+                $pdo->rollBack();
+                return false;
+            }
+            $at = (new DateTimeImmutable($request['requested_at']))->setTimezone(new DateTimeZone('America/Sao_Paulo'));
+            if ($request['kind'] === 'entrada') $entry = $at;
+            else $exit = $at;
         }
         $now = new DateTimeImmutable((string) $pdo->query('SELECT clock_timestamp()')->fetchColumn());
         if (($entry !== null && $entry > $now) || ($exit !== null && $exit > $now)) {
@@ -307,7 +322,7 @@ function wf_ponto_edit_sequence(PDO $pdo, int $actorId, int $userId, ?DateTimeIm
         $statement = $pdo->prepare('SELECT id, day, day_off FROM core_ponto_days_off WHERE user_id = :user_id ORDER BY id');
         $statement->execute(['user_id' => $userId]);
         $offHistory = $statement->fetchAll(PDO::FETCH_ASSOC);
-        $token = hash('sha256', serialize([$actorId, $userId, $entry?->format('U.u'), $exit?->format('U.u'), $removeId, $expectedAt, $rows, $offHistory]));
+        $token = hash('sha256', serialize([$actorId, $userId, $entry?->format('U.u'), $exit?->format('U.u'), $removeId, $expectedAt, $rows, $offHistory, $requestId, $requestRevision]));
         // A stale confirmation never falls through to an ordinary insertion or retry.
         if ($confirmation !== null && !hash_equals($token, $confirmation)) {
             $pdo->rollBack();
@@ -343,13 +358,15 @@ function wf_ponto_edit_sequence(PDO $pdo, int $actorId, int $userId, ?DateTimeIm
             $found = false;
             foreach ($rows as $index => $row) {
                 // Original times remain the retry key after a later adjustment.
-                if ((int) $row['actor_user_id'] === $actorId && new DateTimeImmutable($row['original_at']) == $mark['at']
+                if ($requestId === null && (int) $row['actor_user_id'] === $actorId && new DateTimeImmutable($row['original_at']) == $mark['at']
                     && in_array($row['original_open'], [true, 1, '1', 't'], true) === $mark['open']) {
                     $found = true;
                     $matchedIndexes[] = $index;
                     continue;
                 }
-                if ((new DateTimeImmutable($row['punched_at']))->getTimestamp() !== $mark['at']->getTimestamp()) {
+                $existing = new DateTimeImmutable($row['punched_at']);
+                if ($requestId !== null ? $existing->setTimezone($zone)->format('Y-m-d H:i') !== $mark['at']->format('Y-m-d H:i')
+                    : $existing->getTimestamp() !== $mark['at']->getTimestamp()) {
                     continue;
                 }
                 $pdo->rollBack();
@@ -417,6 +434,11 @@ function wf_ponto_edit_sequence(PDO $pdo, int $actorId, int $userId, ?DateTimeIm
         }
         if (($removing || $changes !== []) && $confirmation === null) {
             $preview = ['token' => $token, 'changes' => $changes] + ($removed ?? []);
+            if ($requestId !== null) {
+                $preview += ['action' => 'ponto_aprovar', 'target' => $userId, 'day' => $at->format('Y-m-d'),
+                    'entry' => $entry?->format('H:i') ?? '', 'exit' => $exit?->format('H:i') ?? '',
+                    'request_id' => $requestId, 'request_revision' => $requestRevision];
+            }
             $pdo->rollBack();
             return false;
         }
@@ -432,7 +454,12 @@ function wf_ponto_edit_sequence(PDO $pdo, int $actorId, int $userId, ?DateTimeIm
             $statement->bindValue(':punched_at', $mark['at']->format('Y-m-d\TH:i:s.uP'));
             $statement->bindValue(':actor_id', $actorId, PDO::PARAM_INT);
             $statement->execute();
-            wf_ponto_xp_enqueue($pdo, (int) $statement->fetchColumn(), $actorId);
+            $punchId = (int) $statement->fetchColumn();
+            wf_ponto_xp_enqueue($pdo, $punchId, $actorId);
+            if ($requestId !== null && !wf_ponto_decide_request($pdo, $actorId, $userId, $requestId, $requestRevision, $punchId)) {
+                $pdo->rollBack();
+                return false;
+            }
         }
         $statement = $pdo->prepare('INSERT INTO core_ponto_reclassifications (punch_id, actor_user_id, previous_open, adjusted_open, confirmation_token) VALUES (:punch_id, :actor_id, :previous_open, :adjusted_open, :token)');
         foreach ($rows as $row) {

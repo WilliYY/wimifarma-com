@@ -610,3 +610,89 @@
     .ponto-week-total { padding-block: 2px; }
     .ponto-date-line time { height: 1.5em; }
 }
+
+/* Solicitações de batida no atalho e no calendário. */
+.wf-ponto-shortcut .ponto-requests-button, .wf-ponto-page .ponto-requests-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 6px 11px;
+    font: inherit;
+    font-size: .94em;
+    font-weight: 700;
+    color: var(--blue);
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    cursor: pointer;
+}
+.ponto-requests-button > span { padding: 2px 7px; background: #ffe8b5; color: #773e00; border-radius: 12px; font-size: .92em; }
+.ponto-requests-button .wf-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.wf-ponto-shortcut .ponto-requests-button:hover, .wf-ponto-page .ponto-requests-button:hover { background: var(--pale); border-color: var(--blue); }
+#ponto-day .ponto-requests-button { margin-top: 12px; }
+#ponto-day .ponto-requests-button[hidden] { display: none; }
+.ponto-toolbar:has([data-open-requests]) { flex-wrap: wrap; }
+#ponto-requests {
+    --decline: #a5293d;
+    width: min(94%, 550px);
+    margin: auto;
+    text-align: left;
+    font-size: 16px;
+    background: var(--paper);
+    overscroll-behavior: contain;
+}
+#ponto-requests h3 { margin: 20px 0 6px; font-size: 1em; color: var(--deep); }
+#ponto-requests p { color: var(--muted); font-size: .91em; }
+#ponto-requests [data-request-form] { display: grid; gap: 12px; margin-top: 16px; }
+.ponto-request-fields, .ponto-request-kind { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.ponto-request-fields { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); }
+.ponto-request-fields label { font-size: .9em; font-weight: 600; }
+.ponto-request-fields input {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    margin-top: 4px;
+    color: var(--ink);
+    font: inherit;
+    font-size: 16px;
+}
+.ponto-request-kind label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    cursor: pointer;
+    font-weight: 650;
+    color: var(--green);
+}
+.ponto-request-kind label:last-child { color: #904300; }
+.ponto-request-kind label:has(:checked) { background: #e4f8ed; border-color: currentColor; }
+.ponto-request-kind label:last-child:has(:checked) { background: #fff1de; }
+.ponto-request-kind input { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: currentColor; cursor: pointer; }
+.ponto-request-row, .ponto-request-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ponto-request-row { justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--line); }
+.ponto-request-row > div { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.ponto-request-row > div span { font-size: .94em; font-weight: 550; }
+.ponto-request-row .wf-ponto-button { padding-inline: 14px; }
+[data-request-form] .wf-ponto-button { flex: 1; }
+#ponto-requests .ponto-text-button { min-height: 42px; border-radius: 8px; }
+#ponto-requests .ponto-text-button:hover { background: var(--pale); }
+#ponto-requests [data-confirm], .ponto-request-result { color: var(--decline); }
+.ponto-request-result.is-approved { color: var(--green); }
+#ponto-requests[aria-busy] button, #ponto-review[aria-busy] button { opacity: .65; cursor: wait; }
+@media (max-width: 540px) {
+    .ponto-toolbar:has([data-open-requests]) .ponto-month-total { width: auto; margin-left: auto; }
+    .ponto-request-row .ponto-request-actions { flex: 1 0 100%; }
+    .ponto-request-row button { flex: 1; }
+    #ponto-requests .ponto-request-actions .ponto-text-button { background: var(--pale); }
+}
+@media (max-width: 380px) {
+    .ponto-request-fields { grid-template-columns: minmax(0,1fr); }
+    .ponto-request-kind .ponto-glyph { display: none; }
+}
